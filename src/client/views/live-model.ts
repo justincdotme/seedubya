@@ -93,6 +93,14 @@ export function unseenScrollback<M extends { id: number }>(messages: readonly M[
   return messages.filter((m) => !savedIds.has(m.id));
 }
 
+export type LiveMsgTarget = "card" | "new" | "skip";
+
+// Scrollback can show a saved message before its msg frame arrives, and a second card for it would repeat the message.
+export function liveMsgTarget(hasCard: boolean, id: number, savedIds: ReadonlySet<number>): LiveMsgTarget {
+  if (hasCard) return "card";
+  return savedIds.has(id) ? "skip" : "new";
+}
+
 export function needsUserReload(room: readonly RoomEntry[], users: readonly UserDto[]): boolean {
   return room.some((e) => !users.some((u) => u.id === e.u));
 }

@@ -13,7 +13,7 @@ import { GLYPH, clear, dot, glyphCell, h, highlighter, lamp, renderCells, render
 import { play, stopPlayback } from "../ui/play";
 import { messageWords, senderLabel } from "../ui/view-model";
 import {
-  awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, msgRoute, needsUserReload,
+  awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute, needsUserReload,
   openUnlessExpired, roomRows, stalePlayers, unseenScrollback,
   type CardStatus, type RevealQueue, type SenderCard, type UnmaskCandidate,
 } from "./live-model";
@@ -323,6 +323,12 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
     return cards.get(key) ?? addCard({ key, conn: f.c, from: f.from, device: f.d, mine: false, recipient: f.from !== me.id }, queuedFor(f.c, key));
   }
 
+  function savedIds(): Set<number> {
+    const ids = new Set<number>();
+    for (const card of cards.values()) if (card.saved) ids.add(card.saved.id);
+    return ids;
+  }
+
   function endDeparted(): void {
     for (const key of departedSenders([...cards.values()].map((c) => c.senderCard()), room)) cards.get(key)?.senderLeft();
     retirePlayers();
@@ -368,23 +374,26 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
     } else if (f.t === "msg") {
       const words = messageWords(f.code, f.text);
       const route = msgRoute(f, self, myTx);
+      const key = txKey(f.c, f.tx);
       if (route !== "remote") {
         const own = route === "own";
-        const key = txKey(f.c, f.tx);
-        const card = (own ? myCard : null) ?? cards.get(key) ?? addCard({ key, conn: f.c, from: f.from, device: f.d, mine: true, recipient: false }, () => false);
-        card.offline = false;
-        card.markSaved(f.id, f.at, words);
+        const existing = (own ? myCard : null) ?? cards.get(key) ?? null;
+        if (liveMsgTarget(existing !== null, f.id, savedIds()) !== "skip") {
+          const card = existing ?? addCard({ key, conn: f.c, from: f.from, device: f.d, mine: true, recipient: false }, () => false);
+          card.offline = false;
+          card.markSaved(f.id, f.at, words);
+        }
         if (own) {
           awaitingEcho = false;
           myTx = null;
           myCard = null;
           composer.sendSucceeded();
         }
-      } else {
+      } else if (liveMsgTarget(cards.has(key), f.id, savedIds()) !== "skip") {
         const card = remoteCard(f);
         if (!card.heard) {
           card.heard = true;
-          feedPlayer(f.c, txKey(f.c, f.tx), codeToSymbols(f.code));
+          feedPlayer(f.c, key, codeToSymbols(f.code));
         }
         card.markSaved(f.id, f.at, words);
       }
@@ -576,9 +585,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       return;
     }
     const older = document.createDocumentFragment();
-    const savedIds = new Set<number>();
-    for (const card of cards.values()) if (card.saved) savedIds.add(card.saved.id);
-    for (const m of unseenScrollback(res.body.messages, savedIds).reverse()) {
+    for (const m of unseenScrollback(res.body.messages, savedIds()).reverse()) {
       const key = txKey("saved", String(m.id));
       const card = new TxCard(ctx, { key, conn: "saved", from: m.from.id, device: m.device ?? "", mine: m.from.id === me.id, recipient: m.myState !== null }, () => false);
       card.heard = true;

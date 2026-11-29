@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { RoomEntry, UserDto } from "../../../src/shared/protocol";
 import { createExpiry } from "../../../src/client/expiry";
 import {
-  awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, msgRoute, needsUserReload,
+  awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute, needsUserReload,
   openUnlessExpired, roomRows, stalePlayers, unmaskTargets, unseenScrollback,
 } from "../../../src/client/views/live-model";
 
@@ -145,6 +145,18 @@ describe("msgRoute", () => {
     { name: "before hello names this socket", frame: { c: "m2", tx: "k3f9a1b2" }, self: null, myTx: "k3f9a1b2", want: "remote" },
   ] as const)("$name", ({ frame, self, myTx, want }) => {
     expect(msgRoute(frame, self, myTx)).toBe(want);
+  });
+});
+
+describe("liveMsgTarget", () => {
+  it.each([
+    { name: "a card already playing the transmission takes the msg", hasCard: true, saved: [], want: "card" },
+    { name: "a card playing the transmission takes the msg even when scrollback shows it too", hasCard: true, saved: [412], want: "card" },
+    { name: "a msg nobody has seen gets a new card", hasCard: false, saved: [], want: "new" },
+    { name: "a msg beside other saved cards gets a new card", hasCard: false, saved: [411, 410], want: "new" },
+    { name: "a msg scrollback already shows is skipped", hasCard: false, saved: [412], want: "skip" },
+  ] as const)("$name", ({ hasCard, saved, want }) => {
+    expect(liveMsgTarget(hasCard, 412, new Set(saved))).toBe(want);
   });
 });
 
