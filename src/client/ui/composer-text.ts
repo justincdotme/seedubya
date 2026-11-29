@@ -24,3 +24,9 @@ export function errorText(error: ParseError, text: string): string {
       return "Nothing to send yet.";
   }
 }
+
+// Ctrl+Enter typed into another field, such as the callsign box beside Write at desktop width, belongs to that field.
+export function shortcutAllowed(focus: { tagName: string; isContentEditable: boolean } | null, insideComposer: boolean): boolean {
+  if (!focus || insideComposer) return true;
+  return !focus.isContentEditable && focus.tagName !== "INPUT" && focus.tagName !== "TEXTAREA";
+}

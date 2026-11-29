@@ -33,6 +33,25 @@ export function sendFailureText(failure: ApiFailure): string {
   return "Could not send. Your message is still here; press <SK> to try again.";
 }
 
+export const PEOPLE_FAILURE = "Could not load people.";
+export const NO_RECIPIENT = "Choose a recipient, then press <SK>.";
+
+export function openFailureText(failure: ApiFailure): string {
+  return failure.error === "not_found" ? "That message does not exist." : "Could not open the message.";
+}
+
+// A composer without its original or its member list would quietly send to the default recipient instead.
+export function composeLoadFailure(original: ApiFailure | null, users: ApiFailure | null): string | null {
+  if (original) return openFailureText(original);
+  return users ? PEOPLE_FAILURE : null;
+}
+
+// The picker can be empty or name someone removed since it was drawn; neither may reach the API as a member id.
+export function chosenRecipient(value: string, users: readonly UserDto[]): number | null {
+  const id = Number(value);
+  return value !== "" && users.some((u) => u.id === id && u.status === "active") ? id : null;
+}
+
 export function inboxMeta(summary: MessageSummaryDto, at: ClockView): string {
   const sep = ` ${GLYPH.sep} `;
   return `${summary.read ? "read" : "UNREAD"}${sep}${formatTime(summary.createdAt, at)}${sep}${summary.length} glyphs`;

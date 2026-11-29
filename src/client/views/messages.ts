@@ -9,7 +9,10 @@ import { Composer } from "../ui/composer";
 import { GLYPH, clear, dot, h, highlighter, lamp, renderCells, renderTape, seg, setPressed, toast, toggle } from "../ui/dom";
 import { play, stopPlayback } from "../ui/play";
 import { callsignError, messageWords, presenceText, senderLabel } from "../ui/view-model";
-import { defaultRecipient, inboxMeta, replyTarget, sendFailureText, sentRecipients, shouldUnmask } from "./messages-model";
+import {
+  NO_RECIPIENT, PEOPLE_FAILURE, chosenRecipient, composeLoadFailure, defaultRecipient, inboxMeta, openFailureText, replyTarget,
+  sendFailureText, sentRecipients, shouldUnmask,
+} from "./messages-model";
 
 export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext): View {
   const { api, store } = ctx;
@@ -25,7 +28,7 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
   root.append(wrap);
   let composer: Composer | null = null;
   let destroyed = false;
-  const failures: { inbox: ApiFailure | null; sent: ApiFailure | null } = { inbox: null, sent: null };
+  const failures: { inbox: ApiFailure | null; sent: ApiFailure | null; users: ApiFailure | null } = { inbox: null, sent: null, users: null };
   const retry = (fn: () => void): HTMLButtonElement =>
     h("button", { type: "button", class: "btn btn--ivory btn--small", onclick: fn }, "RETRY");
 
@@ -182,6 +185,8 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
     });
     box.append(h("div", { class: "section-h" }, h("span", null, "YOUR CALLSIGN")), h("div", { class: "row" }, h("div", { class: "grow" }, csInput), saveCs), csErr);
     box.append(h("div", { class: "section-h" }, h("span", null, "PEOPLE")));
+    if (!store.state.loaded.users && failures.users) box.append(h("div", { class: "list-empty" }, PEOPLE_FAILURE), retry(() => void refresh()));
+    else if (!store.state.loaded.users) box.append(h("div", { class: "list-empty" }, `Loading${GLYPH.ellipsis}`));
     for (const u of store.state.users.filter((x) => x.id !== me.id)) {
       const row = h("div", { class: "person" }, lamp(u.status === "active" && u.online ? "green" : ""),
         h("span", { class: "who" }, senderLabel(u), h("span", { class: "state" }, presenceText(u, ctx.now()))));
@@ -202,9 +207,11 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
     return seg<"cw" | "text">([["cw", "CW"], ["text", "TEXT"]], "cw", (v) => {
       cellsEl.classList.toggle("cells--mask", v === "cw");
       cellsEl.classList.toggle("cells--unmask", v === "text");
+      // A failed call leaves the flag clear, so the next reveal records the first unmask instead.
       if (v === "text" && shouldUnmask(m, requested)) {
-        requested = true;
-        void api.unmask(m.id);
+        void api.unmask(m.id).then((res) => {
+          if (res.ok) requested = true;
+        });
       }
     });
   }
@@ -219,8 +226,7 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
     const res = await api.open(id);
     if (destroyed) return;
     if (!res.ok) {
-      inner.append(h("div", { class: "err-line" }, res.error === "not_found" ? "That message does not exist." : "Could not open the message."),
-        retry(() => void renderMessage(id)));
+      inner.append(h("div", { class: "err-line" }, openFailureText(res)), retry(() => void renderMessage(id)));
       return;
     }
     const m = res.body.message;
@@ -284,16 +290,23 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
     const inner = h("div", { class: "pane-inner compose" });
     pane.append(inner);
     let original: MessageDto | null = null;
+    let originalFailure: ApiFailure | null = null;
     if (replyId !== null) {
       const res = await api.open(replyId);
       if (res.ok) original = res.body.message;
+      else originalFailure = res;
     }
-    if (!store.state.loaded.users) await store.loadUsers();
+    const usersFailure = store.state.loaded.users ? null : await store.loadUsers();
     if (destroyed) return;
+    inner.append(h("div", { class: "pane-title" },
+      h("a", { href: `#/${listTab}`, class: "link-btn" }, `${GLYPH.back} CANCEL`), h("h2", null, replyId !== null ? "REPLY" : "NEW MESSAGE")));
+    const problem = composeLoadFailure(originalFailure, usersFailure);
+    if (problem !== null) {
+      inner.append(h("div", { class: "err-line" }, problem), retry(() => void renderCompose(replyId)));
+      return;
+    }
     const me = store.me();
     const to = defaultRecipient(store.state.users, me.id, route.to ?? (original ? replyTarget(original, me.id) : null));
-    inner.append(h("div", { class: "pane-title" },
-      h("a", { href: `#/${listTab}`, class: "link-btn" }, `${GLYPH.back} CANCEL`), h("h2", null, original ? "REPLY" : "NEW MESSAGE")));
     if (original) inner.append(...replyStrip(original));
     const sel = h("select", { "aria-label": "Recipient" });
     for (const u of store.state.users.filter((x) => x.status === "active")) {
@@ -303,14 +316,22 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
 
     // onEnd fires once per draft, so a second send cannot start before sendFailed or sendSucceeded.
     const send = async (message: { code: string; text: string | null }): Promise<void> => {
+      const recipient = chosenRecipient(sel.value, store.state.users);
+      if (recipient === null) {
+        // Deferred so the key press that ended the draft registers first and sendFailed's decoder reset clears it.
+        queueMicrotask(() => {
+          if (!destroyed) composer?.sendFailed(NO_RECIPIENT);
+        });
+        return;
+      }
       const nick = ctx.settings.get().deviceNickname;
-      const res = await api.send({ to: Number(sel.value), code: message.code, text: message.text, device: nick === "" ? null : nick });
+      const res = await api.send({ to: recipient, code: message.code, text: message.text, device: nick === "" ? null : nick });
       if (destroyed || !composer) return;
       if (!res.ok) {
         composer.sendFailed(sendFailureText(res));
         return;
       }
-      const u = store.userById(Number(sel.value));
+      const u = store.userById(recipient);
       toast(`SENT TO ${u ? u.callsign ?? u.username : "RECIPIENT"}`);
       composer.sendSucceeded();
       await store.loadSent();
@@ -355,9 +376,10 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
   }
 
   async function refresh(): Promise<void> {
-    const [inbox, sent] = await Promise.all([store.loadInbox(), store.loadSent(), store.loadUsers()]);
+    const [inbox, sent, users] = await Promise.all([store.loadInbox(), store.loadSent(), store.loadUsers()]);
     failures.inbox = inbox;
     failures.sent = sent;
+    failures.users = users;
     if (!destroyed) renderAll();
   }
   const onVisible = (): void => {

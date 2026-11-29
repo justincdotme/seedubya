@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
-import type { MessageDto, SenderDto, UserDto } from "../../../src/shared/protocol";
-import { defaultRecipient, replyTarget, sendFailureText, shouldUnmask } from "../../../src/client/views/messages-model";
+import type { MessageDto, MessageSummaryDto, SenderDto, UserDto } from "../../../src/shared/protocol";
+import type { ApiFailure } from "../../../src/client/net/api";
+import {
+  chosenRecipient, composeLoadFailure, defaultRecipient, inboxMeta, replyTarget, sendFailureText, sentRecipients, shouldUnmask,
+} from "../../../src/client/views/messages-model";
 
 const ME = 7;
 const you: SenderDto = { id: ME, username: "you@example.com", callsign: "N0CALL" };
@@ -9,6 +12,9 @@ const message = (patch: Partial<MessageDto>): MessageDto => ({
   id: 1, kind: "direct", from: dad, device: null, to: you, createdAt: 0, code: ".. / ...-.-", text: null,
   myState: { readAt: 1, firstUnmaskedAt: null }, recipientState: null, recipients: null, ...patch,
 });
+const aunt: SenderDto = { id: 11, username: "aunt@example.com", callsign: "N2CALL" };
+const network: ApiFailure = { ok: false, status: 0, error: "network" };
+const notFound: ApiFailure = { ok: false, status: 404, error: "not_found" };
 const user = (id: number, status: UserDto["status"]): UserDto => ({
   id, username: `u${id}@example.com`, callsign: null, status, isAdmin: false, lastActiveAt: null, online: false, inRoom: 0,
 });
@@ -59,5 +65,55 @@ describe("sendFailureText", () => {
     { name: "network failure keeps the draft", failure: { ok: false, status: 0, error: "network" }, want: "Could not send. Your message is still here; press <SK> to try again." },
   ] as const)("$name", ({ failure, want }) => {
     expect(sendFailureText(failure)).toBe(want);
+  });
+});
+
+describe("sentRecipients", () => {
+  it.each([
+    { name: "a direct message lists its one recipient", m: message({ from: you, to: dad, myState: null }), want: [dad] },
+    { name: "a room message lists everyone it went to, not the to field", m: message({ kind: "room", from: you, to: dad, recipients: [dad, aunt] }), want: [dad, aunt] },
+    { name: "a room message without a recipient list shows nobody", m: message({ kind: "room", from: you, to: null, recipients: null }), want: [] },
+    { name: "a direct message without a recipient shows nobody", m: message({ from: you, to: null }), want: [] },
+  ])("$name", ({ m, want }) => {
+    expect(sentRecipients(m)).toEqual(want);
+  });
+});
+
+describe("inboxMeta", () => {
+  const at = { now: Date.UTC(2026, 10, 28, 10, 0), utc: true };
+  const summary = (patch: Partial<MessageSummaryDto>): MessageSummaryDto => ({
+    id: 1, kind: "direct", from: dad, device: null, createdAt: Date.UTC(2026, 10, 28, 9, 12), length: 7, read: false, firstUnmaskedAt: null, ...patch,
+  });
+  it.each([
+    { name: "an unread message today", s: summary({}), want: "UNREAD \u00B7 09:12 \u00B7 7 glyphs" },
+    { name: "a read message from yesterday", s: summary({ read: true, createdAt: Date.UTC(2026, 10, 27, 22, 0), length: 3 }), want: "read \u00B7 yesterday \u00B7 3 glyphs" },
+  ])("$name", ({ s, want }) => {
+    expect(inboxMeta(s, at)).toBe(want);
+  });
+});
+
+describe("composeLoadFailure", () => {
+  it.each([
+    { name: "everything loaded shows the composer", original: null, users: null, want: null },
+    { name: "a reply to a message that is gone", original: notFound, users: null, want: "That message does not exist." },
+    { name: "a reply whose original could not be fetched", original: network, users: null, want: "Could not open the message." },
+    { name: "no member list means no recipient to pick", original: null, users: network, want: "Could not load people." },
+    { name: "the original's reason comes first when both failed", original: notFound, users: network, want: "That message does not exist." },
+  ])("$name", ({ original, users, want }) => {
+    expect(composeLoadFailure(original, users)).toBe(want);
+  });
+});
+
+describe("chosenRecipient", () => {
+  const users = [user(ME, "active"), user(9, "active"), user(12, "removed"), user(14, "invited")];
+  it.each([
+    { name: "an active member", value: "9", want: 9 },
+    { name: "myself, for practice", value: String(ME), want: ME },
+    { name: "an empty picker never becomes member 0", value: "", want: null },
+    { name: "a member removed since the picker was drawn", value: "12", want: null },
+    { name: "an invited member who has not joined", value: "14", want: null },
+    { name: "an id missing from the list", value: "99", want: null },
+  ])("$name", ({ value, want }) => {
+    expect(chosenRecipient(value, users)).toBe(want);
   });
 });

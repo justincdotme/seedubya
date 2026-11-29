@@ -7,7 +7,7 @@ import { createKeyedTone, type KeyedTone } from "../audio/keyed-tone";
 import { createSymbolPlayer, type SymbolPlayer } from "../audio/symbol-player";
 import type { AppContext } from "../context";
 import type { InputMode, Settings } from "../settings";
-import { errorText, visibleErrors } from "./composer-text";
+import { errorText, shortcutAllowed, visibleErrors } from "./composer-text";
 import { GLYPH, h, keyButton, overlayOpen, seg, setSeg, toggle } from "./dom";
 import { Draft, type SkResult } from "./draft";
 import { play, stopPlayback } from "./play";
@@ -190,6 +190,9 @@ export class Composer {
   private readonly onShortcut = (e: KeyboardEvent): void => {
     if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;
     if (overlayOpen() || !document.body.contains(this.els.sk)) return;
+    const focus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const inside = focus !== null && Object.values(this.els).some((el) => el.contains(focus));
+    if (!shortcutAllowed(focus, inside)) return;
     e.preventDefault();
     if (e.repeat || this.els.sk.disabled) return;
     this.pressSK();
@@ -223,7 +226,9 @@ export class Composer {
     this.opts.onChange?.();
   }
 
+  // The key press that ended the draft still reaches the decoder, which would otherwise key it into the reopened draft.
   sendFailed(text: string): void {
+    this.decoder.reset();
     this.draft.reopen();
     this.endFired = false;
     this.showNote(text);

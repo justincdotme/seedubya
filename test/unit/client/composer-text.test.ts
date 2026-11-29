@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParseError } from "../../../src/shared/morse";
-import { errorText, visibleErrors } from "../../../src/client/ui/composer-text";
+import { errorText, shortcutAllowed, visibleErrors } from "../../../src/client/ui/composer-text";
 
 const err = (reason: ParseError["reason"], index: number, length: number): ParseError => ({ reason, index, length });
 
@@ -24,5 +24,20 @@ describe("errorText", () => {
     { name: "too long", error: err("too_long", 500, 3), text: "", want: "Longer than 500 characters, counting <SK>." },
   ])("$name", ({ error, text, want }) => {
     expect(errorText(error, text)).toBe(want);
+  });
+});
+
+describe("shortcutAllowed", () => {
+  const focus = (tagName: string, isContentEditable = false) => ({ tagName, isContentEditable });
+  it.each([
+    { name: "nothing focused, as after keying with the keyboard", f: null, inside: false, want: true },
+    { name: "the page body", f: focus("BODY"), inside: false, want: true },
+    { name: "the composer's own text box", f: focus("TEXTAREA"), inside: true, want: true },
+    { name: "a button outside the composer", f: focus("BUTTON"), inside: false, want: true },
+    { name: "the callsign field beside Write", f: focus("INPUT"), inside: false, want: false },
+    { name: "a textarea outside the composer", f: focus("TEXTAREA"), inside: false, want: false },
+    { name: "an editable region outside the composer", f: focus("DIV", true), inside: false, want: false },
+  ])("$name", ({ f, inside, want }) => {
+    expect(shortcutAllowed(f, inside)).toBe(want);
   });
 });
