@@ -1,0 +1,26 @@
+import type { ParseError } from "../../shared/morse";
+
+export function visibleErrors(errors: readonly ParseError[], text: string): ParseError[] {
+  return errors.filter((e) => {
+    if (e.reason === "empty") return false;
+    if (e.reason === "prosign_unclosed" && !/\s/.test(text.slice(e.index))) return false;
+    return true;
+  });
+}
+
+export function errorText(error: ParseError, text: string): string {
+  switch (error.reason) {
+    case "unsupported":
+      return `Not a Morse character: ${text.slice(error.index, error.index + error.length)}`;
+    case "prosign_unclosed":
+      return "A prosign needs its closing >.";
+    case "prosign_letters":
+      return "Only letters go between < and >.";
+    case "prosign_length":
+      return "A prosign has 2 to 8 letters.";
+    case "too_long":
+      return "Longer than 500 characters, counting <SK>.";
+    case "empty":
+      return "Nothing to send yet.";
+  }
+}

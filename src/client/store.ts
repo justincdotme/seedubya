@@ -86,6 +86,7 @@ export function createStore(api: Api): Store {
     },
     setMe(user) {
       state.me = user;
+      state.users = state.users.map((u) => (u.id === user.id ? user : u));
       changed();
     },
     setLiveRoomSize(size) {
