@@ -3,7 +3,7 @@ import type { RoomEntry, UserDto } from "../../../src/shared/protocol";
 import { createExpiry } from "../../../src/client/expiry";
 import {
   awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute, needsUserReload,
-  openUnlessExpired, ROOM_HISTORY_START, roomRows, stalePlayers, takeRoomPage, unmaskTargets, unseenScrollback, wantsOlderRoom,
+  openUnlessExpired, ROOM_HISTORY_START, roomRows, savedTransmission, stalePlayers, takeRoomPage, unmaskTargets, unseenScrollback, wantsOlderRoom,
   type RoomHistory,
 } from "../../../src/client/views/live-model";
 
@@ -169,6 +169,27 @@ describe("unseenScrollback", () => {
     { name: "a retry skips what an earlier load already showed", saved: [412, 411, 410], want: [] },
   ])("$name", ({ saved, want }) => {
     expect(unseenScrollback(messages, new Set(saved)).map((m) => m.id)).toEqual(want);
+  });
+});
+
+describe("savedTransmission", () => {
+  const ME = 7;
+  const SENT = { code: ".- / ...-.-", text: "A <SK>", sentAt: 1_000 };
+  const row = (id: number, over: Partial<{ from: number; code: string; text: string | null; createdAt: number }> = {}) => ({
+    id, from: { id: over.from ?? ME }, code: over.code ?? SENT.code, text: over.text === undefined ? SENT.text : over.text, createdAt: over.createdAt ?? 1_050,
+  });
+  it.each([
+    { name: "the saved copy of the transmission", messages: [row(412)], saved: [], want: 412 },
+    { name: "saved in the same millisecond as the send", messages: [row(412, { createdAt: 1_000 })], saved: [], want: 412 },
+    { name: "the same content from another member", messages: [row(412, { from: 9 })], saved: [], want: null },
+    { name: "different code", messages: [row(412, { code: ".- .- / ...-.-" })], saved: [], want: null },
+    { name: "keyed rather than typed, so no text", messages: [row(412, { text: null })], saved: [], want: null },
+    { name: "an identical message saved before the send", messages: [row(411, { createdAt: 999 })], saved: [], want: null },
+    { name: "an identical message already on a card", messages: [row(412)], saved: [412], want: null },
+    { name: "the oldest match after the send, when the member repeated it from another device", messages: [row(414, { createdAt: 1_400 }), row(413), row(411, { createdAt: 900 })], saved: [], want: 413 },
+    { name: "an empty page", messages: [], saved: [], want: null },
+  ])("$name", ({ messages, saved, want }) => {
+    expect(savedTransmission(messages, SENT, ME, new Set(saved))?.id ?? null).toBe(want);
   });
 });
 

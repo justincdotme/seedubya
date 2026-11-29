@@ -14,8 +14,8 @@ import { play, stopPlayback } from "../ui/play";
 import { messageWords, senderLabel } from "../ui/view-model";
 import {
   awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute, needsUserReload,
-  openUnlessExpired, ROOM_HISTORY_START, roomRows, stalePlayers, takeRoomPage, unseenScrollback, wantsOlderRoom,
-  type CardStatus, type RevealQueue, type RoomHistory, type SenderCard, type UnmaskCandidate,
+  openUnlessExpired, ROOM_HISTORY_START, roomRows, savedTransmission, stalePlayers, takeRoomPage, unseenScrollback, wantsOlderRoom,
+  type CardStatus, type RevealQueue, type RoomHistory, type SenderCard, type SentTransmission, type UnmaskCandidate,
 } from "./live-model";
 
 type CardInit = { key: string; conn: string; from: number; device: string; mine: boolean; recipient: boolean };
@@ -206,6 +206,9 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   let myTx: string | null = null;
   let myCard: TxCard | null = null;
   let awaitingEcho = false;
+  let lastSent: SentTransmission | null = null;
+  let echoLost = false;
+  let checkingLost = false;
   const cards = new Map<string, TxCard>();
   const players = new Map<string, { player: SymbolPlayer; queue: RevealQueue }>();
   const unmask = createUnmaskLedger();
@@ -354,9 +357,50 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   // A preview-on transmission has no card yet, so a give-back also drops its tx and the next <SK> starts afresh.
   function giveBack(text: string): void {
     awaitingEcho = false;
+    lastSent = null;
+    echoLost = false;
     if (myCard === null) myTx = null;
     composer.sendFailed(text);
     updateTx();
+  }
+
+  function saveMine(existing: TxCard | null, init: CardInit, id: number, at: number, words: Words): void {
+    if (liveMsgTarget(existing !== null, id, savedIds()) === "skip") return;
+    const card = existing ?? addCard(init, () => false);
+    card.offline = false;
+    card.markSaved(id, at, words);
+  }
+
+  function ownSaved(): void {
+    awaitingEcho = false;
+    lastSent = null;
+    echoLost = false;
+    myTx = null;
+    myCard = null;
+    composer.sendSucceeded();
+  }
+
+  // The room may have saved the transmission before the socket dropped, and a give-back would let a second <SK> store it twice.
+  async function confirmLostEcho(): Promise<void> {
+    const sent = lastSent;
+    if (checkingLost || sent === null) return;
+    checkingLost = true;
+    const res = await api.room();
+    checkingLost = false;
+    if (destroyed || !echoLost || lastSent !== sent) return;
+    const saved = res.ok ? savedTransmission(res.body.messages, sent, me.id, savedIds()) : null;
+    if (saved === null) {
+      giveBack(res.ok
+        ? "The room did not save this transmission before the connection dropped. Press <SK> again."
+        : "The connection dropped before the room confirmed this transmission. Press <SK> again once connected.");
+      return;
+    }
+    const key = txKey("saved", String(saved.id));
+    saveMine(myCard, { key, conn: "saved", from: me.id, device: saved.device ?? "", mine: true, recipient: false },
+      saved.id, saved.createdAt, messageWords(saved.code, saved.text));
+    ownSaved();
+    updateTx();
+    renderRoster();
   }
 
   function onFrame(f: ServerFrame): void {
@@ -379,17 +423,8 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       if (route !== "remote") {
         const own = route === "own";
         const existing = (own ? myCard : null) ?? cards.get(key) ?? null;
-        if (liveMsgTarget(existing !== null, f.id, savedIds()) !== "skip") {
-          const card = existing ?? addCard({ key, conn: f.c, from: f.from, device: f.d, mine: true, recipient: false }, () => false);
-          card.offline = false;
-          card.markSaved(f.id, f.at, words);
-        }
-        if (own) {
-          awaitingEcho = false;
-          myTx = null;
-          myCard = null;
-          composer.sendSucceeded();
-        }
+        saveMine(existing, { key, conn: f.c, from: f.from, device: f.d, mine: true, recipient: false }, f.id, f.at, words);
+        if (own) ownSaved();
       } else if (liveMsgTarget(cards.has(key), f.id, savedIds()) !== "skip") {
         const card = remoteCard(f);
         if (!card.heard) {
@@ -448,6 +483,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
     }
     myTx = tx;
     awaitingEcho = true;
+    lastSent = { code: message.code, text: message.text, sentAt: ctx.now() };
     updateTx();
   }
 
@@ -534,9 +570,9 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       }, 500);
     }
     const connected = next.state === "connected";
-    if (!connected && awaitingEcho) {
-      giveBack("The connection dropped before the room confirmed this transmission. Press <SK> again once connected.");
-    }
+    if (!connected && awaitingEcho) echoLost = true;
+    // A stopped socket never reconnects, so the check runs at once and a failure hands the draft back.
+    if (echoLost && (connected || next.state === "stopped")) void confirmLostEcho();
     if (myCard && myCard.offline === connected) {
       myCard.offline = !connected;
       myCard.renderHead();

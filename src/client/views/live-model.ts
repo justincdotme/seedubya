@@ -94,7 +94,19 @@ export function unseenScrollback<M extends { id: number }>(messages: readonly M[
   return messages.filter((m) => !savedIds.has(m.id));
 }
 
-export type RoomHistory = { before: number | null; more: boolean; loaded: number; loading: boolean; failed: boolean };
+export type SentTransmission = { code: string; text: string | null; sentAt: number };
+type SavedRow = { id: number; from: { id: number }; code: string; text: string | null; createdAt: number };
+
+// A saved message carries no tx, so the copy of a transmission whose echo was lost is found by sender, content and time.
+// Pages list the newest first, and the oldest match is the one this send produced rather than a later repeat.
+export function savedTransmission<M extends SavedRow>(messages: readonly M[], sent: SentTransmission, meId: number, savedIds: ReadonlySet<number>): M | null {
+  const matches = unseenScrollback(messages, savedIds).filter(
+    (m) => m.from.id === meId && m.code === sent.code && m.text === sent.text && m.createdAt >= sent.sentAt,
+  );
+  return matches[matches.length - 1] ?? null;
+}
+
+export type RoomHistory ={ before: number | null; more: boolean; loaded: number; loading: boolean; failed: boolean };
 export const ROOM_HISTORY_START: RoomHistory = { before: null, more: true, loaded: 0, loading: false, failed: false };
 const NEAR_TOP_PX = 200;
 

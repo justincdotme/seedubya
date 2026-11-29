@@ -333,7 +333,11 @@ function receive(s: MockSocket, data: string): void {
     deliver(s, { t: "err", tx: frame.tx, error: "invalid", field: check.field });
     return;
   }
+  // drop=unsaved or drop=saved in the hash drops the socket before its msg echo, without or after saving it.
+  const drop = /[?&]drop=(unsaved|saved)/.exec(location.hash)?.[1];
+  if (drop === "unsaved") return shut(s, 1006);
   const row = storeMessage("room", ME, s.device || null, frame.code, frame.text, roomTargets(ME));
+  if (drop === "saved") return shut(s, 1006);
   broadcast({ t: "msg", c: s.conn, from: ME, d: s.device, tx: frame.tx, id: row.id, code: row.code, text: row.text, at: row.createdAt });
   simTransmit(nextReply(), 1800);
 }
