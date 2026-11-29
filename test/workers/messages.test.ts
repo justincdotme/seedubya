@@ -1,0 +1,277 @@
+import { beforeEach, describe, expect, it } from "vitest";
+import type { MessageDto, SummaryListResponse, UserDto } from "../../src/shared/protocol";
+import { storeMessage, unmask } from "../../src/station/messages";
+import { findUserById, type UserRow } from "../../src/station/users";
+import { addMember, api, inStation, inviteOnly, resetStation, signIn, type ApiReply } from "./helpers";
+
+const HI = ".... .. / ...-.-";
+const GM = "--. -- / ...-.-";
+const EMPTY_LIST = { status: 200, body: { messages: [], more: false } };
+
+let you: UserDto;
+let dad: UserDto;
+let friend: UserDto;
+
+beforeEach(async () => {
+  await resetStation();
+  you = await signIn("you@example.com");
+  dad = await signIn("dad@example.com");
+  friend = await addMember("friend@example.com");
+});
+
+function sendTo(from: string, to: number, patch: Record<string, unknown> = {}): Promise<ApiReply> {
+  return api(from, "POST", "/api/messages", { to, code: HI, text: "HI <SK>", device: "Phone", ...patch });
+}
+
+function messageOf(reply: ApiReply): MessageDto {
+  return (reply.body as { message: MessageDto }).message;
+}
+
+function sender(user: UserDto): { id: number; username: string; callsign: string | null } {
+  return { id: user.id, username: user.username, callsign: user.callsign };
+}
+
+type Ids = { invited: number };
+
+function requireRow(sql: SqlStorage, id: number): UserRow {
+  const row = findUserById(sql, id);
+  if (row === null) throw new Error(`no user ${id}`);
+  return row;
+}
+
+describe("sending", () => {
+  it.each([
+    { name: "typed", patch: {}, code: HI, text: "HI <SK>", device: "Phone" },
+    { name: "keyed", patch: { code: GM, text: null, device: null }, code: GM, text: null, device: null },
+    { name: "empty-string text and device", patch: { text: "", device: "" }, code: HI, text: null, device: null },
+    { name: "missing text and device", patch: { text: undefined, device: undefined }, code: HI, text: null, device: null },
+    { name: "padded device", patch: { device: "  Shack  " }, code: HI, text: "HI <SK>", device: "Shack" },
+  ])("stores a direct message with $name", async ({ patch, code, text, device }) => {
+    expect(await sendTo("you@example.com", dad.id, patch)).toEqual({
+      status: 201,
+      body: {
+        message: {
+          id: expect.any(Number),
+          kind: "direct",
+          from: sender(you),
+          device,
+          to: sender(dad),
+          createdAt: expect.any(Number),
+          code,
+          text,
+          myState: null,
+          recipientState: { readAt: null, firstUnmaskedAt: null },
+          recipients: null,
+        },
+      },
+    });
+  });
+
+  it.each([
+    { name: "a missing recipient", patch: () => ({ to: undefined }), field: "to" },
+    { name: "a recipient id given as a string", patch: () => ({ to: String(dad.id) }), field: "to" },
+    { name: "an unknown recipient", patch: () => ({ to: 999_999 }), field: "to" },
+    { name: "an invited recipient", patch: (ids: Ids) => ({ to: ids.invited }), field: "to" },
+    { name: "a removed recipient", patch: () => ({ to: friend.id }), field: "to" },
+    { name: "an invalid code", patch: () => ({ code: "..x", text: null }), field: "code" },
+    { name: "a code that does not end with <SK>", patch: () => ({ code: ".... ..", text: null }), field: "code" },
+    { name: "a code that is only <SK>", patch: () => ({ code: "...-.-", text: null }), field: "code" },
+    { name: "a code over 500 glyphs", patch: () => ({ code: `${Array.from({ length: 500 }, () => ".").join(" ")} ...-.-`, text: null }), field: "code" },
+    { name: "a code over 4000 characters", patch: () => ({ code: `${Array.from({ length: 444 }, () => "--------").join(" ")} ...-.-`, text: null }), field: "code" },
+    { name: "a code that is not a string", patch: () => ({ code: 5, text: null }), field: "code" },
+    { name: "text that does not parse", patch: () => ({ text: "HI # <SK>" }), field: "text" },
+    { name: "text that does not match its code", patch: () => ({ text: "HO <SK>" }), field: "text" },
+    { name: "text that is not a string", patch: () => ({ text: 5 }), field: "text" },
+    { name: "a device with a disallowed character", patch: () => ({ device: "Phone!" }), field: "device" },
+    { name: "a device over 16 characters", patch: () => ({ device: "ABCDEFGHIJKLMNOPQ" }), field: "device" },
+  ])("refuses $name and stores nothing", async ({ patch, field }) => {
+    const invited = await inviteOnly("stranger@example.com");
+    await api("you@example.com", "POST", `/api/users/${friend.id}/remove`);
+    expect(await sendTo("you@example.com", dad.id, patch({ invited: invited.id }))).toEqual({
+      status: 400,
+      body: { error: "invalid", field },
+    });
+    expect(await api("you@example.com", "GET", "/api/messages?box=sent")).toEqual(EMPTY_LIST);
+  });
+
+  it.each([
+    { method: "GET", path: "/api/messages?box=inbox" },
+    { method: "POST", path: "/api/messages" },
+    { method: "POST", path: "/api/messages/1/open" },
+    { method: "POST", path: "/api/messages/1/unmask" },
+  ])("refuses a stranger on $method $path", async ({ method, path }) => {
+    expect(await api("stranger@example.com", method, path)).toEqual({ status: 403, body: { error: "not_member" } });
+  });
+});
+
+describe("lists", () => {
+  it("shows a received message in the inbox without its code or text, and only to its recipient", async () => {
+    const sent = messageOf(await sendTo("you@example.com", dad.id));
+    expect(await api("dad@example.com", "GET", "/api/messages?box=inbox")).toEqual({
+      status: 200,
+      body: {
+        messages: [{
+          id: sent.id, kind: "direct", from: sender(you), device: "Phone",
+          createdAt: sent.createdAt, length: 3, read: false, firstUnmaskedAt: null,
+        }],
+        more: false,
+      },
+    });
+    expect(await api("friend@example.com", "GET", "/api/messages?box=inbox")).toEqual(EMPTY_LIST);
+  });
+
+  it("shows a sent message with its code, text and the recipient's state", async () => {
+    const sent = messageOf(await sendTo("you@example.com", dad.id));
+    expect(await api("you@example.com", "GET", "/api/messages?box=sent")).toEqual({
+      status: 200,
+      body: { messages: [sent], more: false },
+    });
+  });
+
+  it("puts a message to yourself in both lists, unread in the inbox", async () => {
+    const sent = messageOf(await sendTo("you@example.com", you.id));
+    const inbox = (await api("you@example.com", "GET", "/api/messages?box=inbox")).body as SummaryListResponse;
+    expect(inbox.messages.map((m) => [m.id, m.read])).toEqual([[sent.id, false]]);
+    expect(sent.myState).toEqual({ readAt: null, firstUnmaskedAt: null });
+    expect(sent.recipientState).toEqual({ readAt: null, firstUnmaskedAt: null });
+  });
+
+  it("keeps a removed member's messages", async () => {
+    await sendTo("friend@example.com", you.id);
+    await api("you@example.com", "POST", `/api/users/${friend.id}/remove`);
+    expect(await api("you@example.com", "GET", "/api/messages?box=inbox")).toMatchObject({
+      status: 200,
+      body: { messages: [{ from: sender(friend) }] },
+    });
+  });
+
+  it.each([
+    { name: "a missing box", query: "", field: "box" },
+    { name: "an unknown box", query: "?box=trash", field: "box" },
+    { name: "a before that is not a number", query: "?box=inbox&before=abc", field: "before" },
+    { name: "a before of zero", query: "?box=inbox&before=0", field: "before" },
+    { name: "a before that is not whole", query: "?box=sent&before=1.5", field: "before" },
+    { name: "a before in hex", query: "?box=inbox&before=0x10", field: "before" },
+    { name: "a before in exponent form", query: "?box=room&before=1e3", field: "before" },
+  ])("refuses $name", async ({ query, field }) => {
+    expect(await api("you@example.com", "GET", `/api/messages${query}`)).toEqual({
+      status: 400,
+      body: { error: "invalid", field },
+    });
+  });
+
+  it.each([
+    { box: "inbox", kind: "direct", reader: "dad@example.com" },
+    { box: "sent", kind: "direct", reader: "you@example.com" },
+    { box: "room", kind: "room", reader: "dad@example.com" },
+  ] as const)("pages the $box by id, newest first, with before", async ({ box, kind, reader }) => {
+    const ids = await inStation((sql) =>
+      Array.from({ length: 52 }, (_, n) =>
+        storeMessage(sql, {
+          from: you.id, kind, content: { code: HI, text: null }, device: null,
+          recipients: [{ userId: dad.id, read: false }],
+        }, 1_000 + n),
+      ),
+    );
+    const newestFirst = [...ids].reverse();
+    const first = (await api(reader, "GET", `/api/messages?box=${box}`)).body as { messages: Array<{ id: number }>; more: boolean };
+    expect(first.messages.map((m) => m.id)).toEqual(newestFirst.slice(0, 50));
+    expect(first.more).toBe(true);
+    const second = (await api(reader, "GET", `/api/messages?box=${box}&before=${newestFirst[49]}`)).body as { messages: Array<{ id: number }>; more: boolean };
+    expect(second.messages.map((m) => m.id)).toEqual(newestFirst.slice(50));
+    expect(second.more).toBe(false);
+  });
+
+  it("leaves room messages the caller neither sent nor received out of the room box", async () => {
+    await inStation((sql) =>
+      storeMessage(sql, {
+        from: you.id, kind: "room", content: { code: HI, text: null }, device: null,
+        recipients: [{ userId: dad.id, read: false }],
+      }, 1_000),
+    );
+    expect(await api("friend@example.com", "GET", "/api/messages?box=room")).toEqual(EMPTY_LIST);
+  });
+});
+
+describe("opening", () => {
+  it("marks a message read when its recipient opens it", async () => {
+    const sent = messageOf(await sendTo("you@example.com", dad.id));
+    expect(await api("dad@example.com", "POST", `/api/messages/${sent.id}/open`)).toMatchObject({
+      status: 200,
+      body: {
+        message: {
+          id: sent.id, code: HI, text: "HI <SK>",
+          myState: { readAt: expect.any(Number), firstUnmaskedAt: null }, recipientState: null,
+        },
+      },
+    });
+    const inbox = (await api("dad@example.com", "GET", "/api/messages?box=inbox")).body as SummaryListResponse;
+    expect(inbox.messages.map((m) => m.read)).toEqual([true]);
+  });
+
+  it("lets the sender open a message without marking it read", async () => {
+    const sent = messageOf(await sendTo("you@example.com", dad.id));
+    expect(await api("you@example.com", "POST", `/api/messages/${sent.id}/open`)).toMatchObject({
+      status: 200,
+      body: { message: { id: sent.id, myState: null, recipientState: { readAt: null } } },
+    });
+  });
+
+  it.each([
+    { name: "a member who is neither sender nor recipient", email: "friend@example.com", offset: 0 },
+    { name: "any member, for an id that does not exist", email: "you@example.com", offset: 1_000 },
+  ])("answers not_found to $name", async ({ email, offset }) => {
+    const sent = messageOf(await sendTo("you@example.com", dad.id));
+    expect(await api(email, "POST", `/api/messages/${sent.id + offset}/open`)).toEqual({
+      status: 404,
+      body: { error: "not_found" },
+    });
+  });
+});
+
+describe("unmasking", () => {
+  it("records the first unmask for that recipient only", async () => {
+    const id = await inStation((sql) =>
+      storeMessage(sql, {
+        from: you.id, kind: "room", content: { code: HI, text: null }, device: null,
+        recipients: [{ userId: dad.id, read: false }, { userId: friend.id, read: false }],
+      }, 1_000),
+    );
+    expect(await api("dad@example.com", "POST", `/api/messages/${id}/unmask`)).toEqual({
+      status: 200,
+      body: { firstUnmaskedAt: expect.any(Number) },
+    });
+    const friendState = await inStation((sql) =>
+      sql.exec<{ first_unmasked_at: number | null }>(
+        "SELECT first_unmasked_at FROM message_recipients WHERE message_id = ? AND user_id = ?",
+        id,
+        friend.id,
+      ).one().first_unmasked_at,
+    );
+    expect(friendState).toBeNull();
+  });
+
+  it("keeps the first unmask time on later unmasks", async () => {
+    const sent = messageOf(await sendTo("you@example.com", dad.id));
+    const replies = await inStation((sql) => {
+      const caller = requireRow(sql, dad.id);
+      return [unmask(sql, caller, sent.id, 5_000), unmask(sql, caller, sent.id, 9_000)];
+    });
+    expect(replies).toEqual([
+      { status: 200, body: { firstUnmaskedAt: 5_000 } },
+      { status: 200, body: { firstUnmaskedAt: 5_000 } },
+    ]);
+  });
+
+  it.each([
+    { name: "its sender", email: "you@example.com", offset: 0 },
+    { name: "a member it was not sent to", email: "friend@example.com", offset: 0 },
+    { name: "its recipient, for an id that does not exist", email: "dad@example.com", offset: 1_000 },
+  ])("answers not_found when $name unmasks", async ({ email, offset }) => {
+    const sent = messageOf(await sendTo("you@example.com", dad.id));
+    expect(await api(email, "POST", `/api/messages/${sent.id + offset}/unmask`)).toEqual({
+      status: 404,
+      body: { error: "not_found" },
+    });
+  });
+});

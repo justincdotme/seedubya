@@ -2,6 +2,7 @@ import { DurableObject } from "cloudflare:workers";
 import { parseOrigins } from "../worker/origin";
 import { apiError, type ApiResult } from "../worker/router";
 import { createSchema } from "./schema";
+import * as messages from "./messages";
 import * as users from "./users";
 
 export interface StationApi {
@@ -19,7 +20,7 @@ export interface StationApi {
 
 type Caller = { user: users.UserRow; view: users.UserView };
 
-export class Station extends DurableObject<Env> {
+export class Station extends DurableObject<Env> implements StationApi {
   private readonly sql: SqlStorage;
 
   constructor(ctx: DurableObjectState, env: Env) {
@@ -57,6 +58,24 @@ export class Station extends DurableObject<Env> {
 
   async removeUser(email: string, id: number): Promise<ApiResult> {
     return this.asMember(email, ({ user, view }) => users.removeUser(this.sql, user, id, view));
+  }
+
+  async listMessages(email: string, box: string | null, before: number | null): Promise<ApiResult> {
+    return this.asMember(email, ({ user }) => messages.listMessages(this.sql, user, box, before));
+  }
+
+  async sendDirect(email: string, body: unknown): Promise<ApiResult> {
+    return this.asMember(email, ({ user, view }) =>
+      this.ctx.storage.transactionSync(() => messages.sendDirect(this.sql, user, body, view.now)),
+    );
+  }
+
+  async openMessage(email: string, id: number): Promise<ApiResult> {
+    return this.asMember(email, ({ user, view }) => messages.openMessage(this.sql, user, id, view.now));
+  }
+
+  async unmask(email: string, id: number): Promise<ApiResult> {
+    return this.asMember(email, ({ user, view }) => messages.unmask(this.sql, user, id, view.now));
   }
 
   private asMember(email: string, work: (caller: Caller) => ApiResult): ApiResult {
