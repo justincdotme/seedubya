@@ -80,6 +80,7 @@ describe("authentication", () => {
   it.each([
     { name: "APP_ORIGINS", value: "" },
     { name: "TEAM_DOMAIN", value: "" },
+    { name: "TEAM_DOMAIN", value: "not a url" },
     { name: "POLICY_AUD", value: "" },
     { name: "ADMIN_EMAILS", value: "" },
     { name: "ONLINE_TIMEOUT_MINUTES", value: "" },
@@ -93,9 +94,14 @@ describe("authentication", () => {
   });
 });
 
-describe("asset responses", () => {
-  it("carry the security headers", async () => {
-    const response = await dispatch("/", { token: await token() }, fakes());
+describe("responses", () => {
+  it.each([
+    { name: "an asset", path: "/", credentials: async () => ({ token: await token() }), status: 200 },
+    { name: "a refusal", path: "/api/me", credentials: async () => ({}), status: 403 },
+    { name: "an API JSON response", path: "/api/me", credentials: async () => ({ token: await token() }), status: 200 },
+  ])("carry the security headers on $name", async ({ path, credentials, status }) => {
+    const response = await dispatch(path, await credentials(), fakes());
+    expect(response.status).toBe(status);
     const names = ["Content-Security-Policy", "X-Content-Type-Options", "Referrer-Policy"];
     expect(Object.fromEntries(names.map((name) => [name, response.headers.get(name)]))).toEqual({
       "Content-Security-Policy": "default-src 'self'; frame-ancestors 'none'",
@@ -167,6 +173,18 @@ describe("API routing", () => {
     expect(f.station.calls).toEqual([call]);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ method: call.method });
+  });
+
+  it.each([
+    { name: "hex", before: "0x10" },
+    { name: "exponent", before: "1e3" },
+    { name: "surrounding spaces", before: "%2012%20" },
+    { name: "a plus sign", before: "%2B12" },
+    { name: "a decimal point", before: "12.0" },
+  ])("hands the Station a NaN cursor for a before value with $name", async ({ before }) => {
+    const f = fakes();
+    await dispatch(`/api/messages?box=inbox&before=${before}`, { token: await token() }, f);
+    expect(f.station.calls).toEqual([{ method: "listMessages", args: [EMAIL, "inbox", Number.NaN] }]);
   });
 
   it("passes a body that is not JSON to the Station as undefined", async () => {

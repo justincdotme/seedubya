@@ -57,7 +57,7 @@ function configured(env: Env): boolean {
   const required = [env.APP_ORIGINS, env.TEAM_DOMAIN, env.POLICY_AUD, env.ADMIN_EMAILS];
   const present = required.every((value) => typeof value === "string" && value.trim() !== "");
   const minutes = env.ONLINE_TIMEOUT_MINUTES;
-  return present && typeof minutes === "string" && /^[1-9]\d{0,5}$/.test(minutes);
+  return present && URL.canParse(env.TEAM_DOMAIN) && typeof minutes === "string" && /^[1-9]\d{0,5}$/.test(minutes);
 }
 
 function refuse(status: number, error: ErrorCode): Response {

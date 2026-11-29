@@ -77,8 +77,10 @@ async function readBody(request: Request): Promise<unknown> {
   }
 }
 
-// The Station validates the number, so a malformed value is refused after the membership check.
+// Only digit strings convert, since Number() also accepts hex, exponents, signs and padding.
+// The Station validates the number, so a malformed value (NaN) is refused after the membership check.
 function beforeParam(url: URL): number | null {
   const raw = url.searchParams.get("before");
-  return raw === null ? null : Number(raw);
+  if (raw === null) return null;
+  return /^\d+$/.test(raw) ? Number(raw) : Number.NaN;
 }
