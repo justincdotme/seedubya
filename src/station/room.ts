@@ -9,7 +9,7 @@ export const FRAME_WINDOW_MS = 1000;
 const CONN_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const CONN_LENGTH = 6;
 
-export type Attachment = { userId: number; device: string; conn: string };
+export type Attachment = { userId: number; device: string; conn: string; closed?: true };
 export type RateWindow = { start: number; count: number };
 
 export function readAttachment(ws: WebSocket): Attachment {

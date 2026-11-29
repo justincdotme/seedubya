@@ -2,7 +2,7 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "seedubya",
   "main": "src/worker/index.ts",
-  // On or after 2026-04-07 the runtime answers WebSocket close frames itself.
+  // From 2026-04-07 the runtime answers close frames on accept() sockets. Hibernated sockets still need answerClose.
   "compatibility_date": "2026-11-01",
   // The custom domain attached in the dashboard is the only way in.
   "workers_dev": false,

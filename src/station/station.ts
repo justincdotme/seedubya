@@ -35,7 +35,6 @@ type Caller = { user: users.UserRow; view: users.UserView };
 export class Station extends DurableObject<Env> implements StationApi {
   private readonly sql: SqlStorage;
   private readonly rates = new WeakMap<WebSocket, room.RateWindow>();
-  private readonly shut = new WeakSet<WebSocket>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -119,8 +118,9 @@ export class Station extends DurableObject<Env> implements StationApi {
 
   async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
     // Frames can still arrive after the Station closed this socket for the rate limit or a removal.
+    // The marker lives in the attachment because a socket woken from hibernation is a new object.
     // A socket the client is closing still counts, because the client sent these frames before its close.
-    if (this.shut.has(ws)) return;
+    if (room.readAttachment(ws).closed === true) return;
     const now = Date.now();
     const counted = room.countFrame(this.rates.get(ws), now);
     this.rates.set(ws, counted.window);
@@ -136,9 +136,10 @@ export class Station extends DurableObject<Env> implements StationApi {
       this.closeSocket(ws, CLOSE_REMOVED, "removed");
       return;
     }
-    users.touchActivity(this.sql, sender, now);
-    if (frame.t === "sym") this.relaySym(ws, from, frame);
-    else this.saveRoomMessage(ws, from, sender, frame, now);
+    if (frame.t === "sym") {
+      users.touchActivity(this.sql, sender, now);
+      this.relaySym(ws, from, frame);
+    } else this.saveRoomMessage(ws, from, sender, frame, now);
   }
 
   async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
@@ -169,6 +170,7 @@ export class Station extends DurableObject<Env> implements StationApi {
       send(ws, { t: "err", tx: frame.tx, error: "invalid", field: check.field });
       return;
     }
+    users.touchActivity(this.sql, sender, now);
     const sockets = this.openSockets();
     const present = new Set(sockets.map((socket) => room.readAttachment(socket).userId));
     const device = from.device === "" ? null : from.device;
@@ -195,7 +197,7 @@ export class Station extends DurableObject<Env> implements StationApi {
   }
 
   private shutSocket(ws: WebSocket, code: number, reason: string): void {
-    this.shut.add(ws);
+    ws.serializeAttachment({ ...room.readAttachment(ws), closed: true });
     if (ws.readyState === WebSocket.OPEN) ws.close(code, reason);
   }
 
@@ -250,7 +252,7 @@ export class Station extends DurableObject<Env> implements StationApi {
   }
 }
 
-// The runtime does not answer a close the client starts, so the client would wait for a reply that never comes.
+// Hibernated sockets get no automatic close reply, so the client would wait for one that never comes.
 function answerClose(ws: WebSocket, code: number, reason: string): void {
   if (ws.readyState !== WebSocket.CLOSING) return;
   try {

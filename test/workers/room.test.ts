@@ -1,3 +1,4 @@
+import { runInDurableObject } from "cloudflare:test";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import {
   CLOSE_RATE,
@@ -9,7 +10,7 @@ import {
   type UsersResponse,
 } from "../../src/shared/protocol";
 import { admits, countFrame, type Attachment } from "../../src/station/room";
-import { TestSocket, addMember, api, closeAll, inStation, join, resetStation, signIn, upgrade } from "./helpers";
+import { TestSocket, addMember, api, closeAll, inStation, join, resetStation, signIn, stationStub, upgrade } from "./helpers";
 
 const HI = ".... .. / ...-.-";
 
@@ -175,6 +176,29 @@ describe("guards", () => {
     expect(await a.closed()).toBe(CLOSE_RATE);
   });
 
+  it("marks the attachment of a socket the Station closes", async () => {
+    const f = await join("friend@example.com");
+    await f.frame("hello");
+    const marked = await runInDurableObject(stationStub(), async (instance, state) => {
+      await instance.removeUser("you@example.com", friend.id);
+      return state.getWebSockets().map((ws) => ws.deserializeAttachment() as Attachment);
+    });
+    expect(marked).toEqual([expect.objectContaining({ userId: friend.id, closed: true })]);
+    expect(await f.closed()).toBe(CLOSE_REMOVED);
+  });
+
+  it("drops frames from a socket whose attachment carries the closed marker", async () => {
+    const a = await join("you@example.com");
+    await a.frame("hello");
+    // A fresh attachment and no in-memory state is what the Station sees after hibernation.
+    await runInDurableObject(stationStub(), (_instance, state) => {
+      for (const ws of state.getWebSockets()) ws.serializeAttachment({ ...(ws.deserializeAttachment() as Attachment), closed: true });
+    });
+    a.sendJson({ t: "msg", tx: "k3f9a1b2", code: HI, text: null });
+    expect(await a.none(["msg", "err"])).toBe(true);
+    expect(await listOf("you@example.com", "sent")).toEqual([]);
+  });
+
   it("answers ping with pong", async () => {
     const a = await join("you@example.com");
     await a.frame("hello");
@@ -235,6 +259,7 @@ describe("activity", () => {
   it.each([
     { name: "a valid frame", raw: JSON.stringify({ t: "sym", tx: "abcdefgh", s: "." }), touched: true },
     { name: "a malformed frame", raw: "not json", touched: false },
+    { name: "a msg without <SK>", raw: JSON.stringify({ t: "msg", tx: "abcdefgh", code: ".... ..", text: null }), touched: false },
   ])("records activity from $name: $touched", async ({ raw, touched }) => {
     const a = await join("you@example.com");
     await a.frame("hello");
