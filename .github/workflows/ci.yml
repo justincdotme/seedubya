@@ -18,5 +18,10 @@ jobs:
         with:
           node-version: 24
           cache: npm
-      - run: npm ci
+      # Older npm ignores min-release-age without a warning.
+      - name: Require npm 11.10 or later
+        run: |
+          npm --version
+          node -e 'const [major, minor] = process.argv[1].split(".").map(Number); if (major < 11 || (major === 11 && minor < 10)) { console.error("npm 11.10 or later is required"); process.exit(1); }' "$(npm --version)"
+      - run: npm ci --ignore-scripts
       - run: npm run check

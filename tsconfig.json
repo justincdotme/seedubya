@@ -1,0 +1,19 @@
+{
+  "compilerOptions": {
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM"],
+    "module": "ESNext",
+    "moduleResolution": "bundler",
+    "strict": true,
+    "isolatedModules": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "types": [],
+    "paths": {
+      "#transport": ["./src/client/net/real-transport.ts"],
+      "#clock": ["./src/client/clock.ts"]
+    }
+  },
+  "include": ["src/shared/**/*.ts", "src/client/**/*.ts", "test/unit/**/*.ts"]
+}
