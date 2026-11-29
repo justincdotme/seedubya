@@ -108,12 +108,50 @@ describe("setMode", () => {
     expect(draft.setMode("text")).toEqual({ ok: true });
   });
 
+  it("switches a keyed question mark to TEXT, since ? is a supported character", () => {
+    const draft = cwDraft();
+    key(draft, "....");
+    key(draft, "..--..");
+    expect(draft.setMode("text")).toEqual({ ok: true });
+    expect(draft.text).toBe("H?");
+    expect(draft.message()).toEqual({ code: ".... ..--..", text: "H?" });
+  });
+
   it("finishes a glyph still being keyed before refusing the switch for it", () => {
     const draft = cwDraft();
     for (const symbol of ".......") draft.addSymbol(symbol as StreamSymbol);
     expect(draft.setMode("text")).toEqual({ ok: false, reason: "unreadable" });
     expect(draft.pending).toBe("");
     expect(draft.message().code).toBe(".......");
+  });
+
+  it.each<[string, string, string]>([
+    ["HI #", "HI #", "HI E"],
+    ["HI#", "HI#", "HIE"],
+    ["HI <S1>", "HI <S1>", "HI E"],
+    ["HI <S", "HI ", "HI E"],
+    ["HI <S X", "HI ", "HI E"],
+    ["HI <S X ", "HI ", "HI E"],
+  ])("keeps the code keyed after %j when switching back to TEXT", (typed, shown, reading) => {
+    const onChange = vi.fn();
+    const draft = new Draft({ streaming: false, onChange });
+    draft.setText(typed);
+    onChange.mockClear();
+    draft.setMode("cw");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(draft.text).toBe(shown);
+    key(draft, ".");
+    const keyed = draft.message().code;
+    expect(draft.setMode("text")).toEqual({ ok: true });
+    expect(draft.message()).toEqual({ code: keyed, text: reading });
+  });
+
+  it("can end typed text once the switch to CW drops its unclosed prosign", () => {
+    const draft = textDraft();
+    draft.setText("HI <S");
+    draft.setMode("cw");
+    expect(draft.errors).toEqual([]);
+    expect(draft.canEnd()).toBe(true);
   });
 
   it("keeps typed errors after switching to CW, where they still block <SK>", () => {
@@ -160,6 +198,18 @@ describe("removeLast", () => {
     expect(draft.count()).toBe(2);
     draft.removeLast();
     expect(draft.text).toBe("H");
+  });
+
+  it("drops a prosign it leaves unclosed in CW, so it cannot absorb the next keyed glyph", () => {
+    const draft = textDraft();
+    draft.setText("HI <S1 >");
+    draft.setMode("cw");
+    draft.removeLast();
+    expect(draft.text).toBe("HI ");
+    key(draft, ".");
+    const keyed = draft.message().code;
+    draft.setMode("text");
+    expect(draft.message().code).toBe(keyed);
   });
 
   it("does nothing while streaming", () => {
@@ -269,6 +319,52 @@ describe("pressSK", () => {
     expect(draft.pressSK()).toBe(expected);
     expect(draft.ended).toBe(false);
     expect(draft.text).toBe(before);
+  });
+
+  it.each<[string, (draft: Draft) => void, SkResult]>([
+    [
+      "a keyed <SK> on an empty draft",
+      (draft) => {
+        draft.setMode("cw");
+        for (const symbol of SK) draft.addSymbol(symbol as StreamSymbol);
+      },
+      "empty",
+    ],
+    [
+      "a keyed glyph past 500 typed glyphs",
+      (draft) => {
+        draft.setText("E".repeat(500));
+        draft.setMode("cw");
+        draft.addSymbol(".");
+      },
+      "limit",
+    ],
+  ])("reports the change when it discards %s", (_name, build, expected) => {
+    const onChange = vi.fn();
+    const draft = new Draft({ streaming: false, onChange });
+    build(draft);
+    onChange.mockClear();
+    expect(draft.pressSK()).toBe(expected);
+    expect(draft.pending).toBe("");
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("reports the change when it drops an open prosign on an empty streaming draft", () => {
+    const onChange = vi.fn();
+    const draft = new Draft({ streaming: true, onChange });
+    draft.typeChar("<");
+    draft.typeChar("s");
+    onChange.mockClear();
+    expect(draft.pressSK()).toBe("empty");
+    expect(draft.text).toBe("");
+    expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  it("does not report a change when it refuses an empty draft", () => {
+    const onChange = vi.fn();
+    const draft = new Draft({ streaming: false, onChange });
+    expect(draft.pressSK()).toBe("empty");
+    expect(onChange).not.toHaveBeenCalled();
   });
 
   it("ends the draft once and reports already after that", () => {

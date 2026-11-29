@@ -14,6 +14,7 @@ export type DraftOptions = {
 };
 
 const SK_TEXT = "<SK>";
+const QUESTION_CODE = CHAR_TO_CODE["?"];
 const OPEN_PROSIGN = /<([A-Za-z]*)$/;
 const TRAILING_SPACE = /\s$/;
 
@@ -98,15 +99,16 @@ export class Draft {
   setMode(mode: InputMode): SwitchResult {
     if (mode === this.currentMode) return { ok: true };
     if (mode === "cw") {
-      if (this.options.streaming) this.dropOpenProsign();
       this.keyed = [];
-      this.continues = this.typedWordOpen();
       this.currentMode = "cw";
+      this.startKeying();
       this.changed();
       return { ok: true };
     }
     this.finishPending();
-    const unreadable = this.keyed.flat().some((glyph) => glyph.text === null && readGlyph(glyph.code) === "?");
+    const unreadable = this.keyed
+      .flat()
+      .some((glyph) => glyph.text === null && glyph.code !== QUESTION_CODE && readGlyph(glyph.code) === "?");
     if (unreadable) {
       this.changed();
       return { ok: false, reason: "unreadable" };
@@ -175,13 +177,15 @@ export class Draft {
       this.popKeyed();
     } else if (this.typed.trim() !== "") {
       this.setTyped(dropLastToken(this.typed));
-      if (this.currentMode === "cw") this.continues = this.typedWordOpen();
+      if (this.currentMode === "cw") this.startKeying();
     }
     this.changed();
   }
 
   pressSK(): SkResult {
     if (this.isEnded) return "already";
+    const typed = this.typed;
+    const pending = this.pendingCode;
     this.finishPending();
     if (this.isEnded) {
       this.changed();
@@ -193,8 +197,11 @@ export class Draft {
       return "invalid";
     }
     const count = this.count();
-    if (count === 0) return "empty";
-    if (count >= MAX_GLYPHS) return "limit";
+    if (count === 0 || count >= MAX_GLYPHS) {
+      // Nothing ends, but a pending glyph or an open prosign may have been dropped on the way here.
+      if (this.typed !== typed || this.pendingCode !== pending) this.changed();
+      return count === 0 ? "empty" : "limit";
+    }
     this.send(`${this.wordOpen() ? "/" : ""}${SK_CODE} `);
     if (this.hasKeyed()) {
       this.closeWord();
@@ -253,8 +260,17 @@ export class Draft {
     return this.keyed.some((word) => word.length > 0);
   }
 
+  // A keyed glyph joins the last typed word only where re-reading the text would, so a switch back to TEXT keeps the code.
   private typedWordOpen(): boolean {
-    return this.parsed.words.length > 0 && !TRAILING_SPACE.test(this.typed);
+    const words = this.parsed.words.length;
+    return words > 0 && parseText(`${this.typed}E`).words.length === words;
+  }
+
+  // An unclosed < reads everything after it as one error, so keyed glyphs after it would vanish on a switch back to TEXT.
+  private startKeying(): void {
+    const unclosed = this.parsed.errors.find((error) => error.reason === "prosign_unclosed");
+    if (unclosed) this.setTyped(this.typed.slice(0, unclosed.index));
+    this.continues = this.typedWordOpen();
   }
 
   private wordOpen(): boolean {
