@@ -6,7 +6,7 @@ import { createKeyedTone, type KeyedTone } from "../audio/keyed-tone";
 import { createSymbolPlayer, type SymbolPlayer } from "../audio/symbol-player";
 import type { AppContext } from "../context";
 import type { InputMode, Settings } from "../settings";
-import { errorText, glyphCounter, shortcutAllowed, visibleErrors } from "./composer-text";
+import { errorText, glyphCounter, glyphsToSound, shortcutAllowed, visibleErrors } from "./composer-text";
 import { GLYPH, h, keyButton, overlayOpen, seg, setSeg, toggle } from "./dom";
 import { Draft, type SkResult } from "./draft";
 import { play, stopPlayback } from "./play";
@@ -156,7 +156,7 @@ export class Composer {
       this.els.text.value = this.draft.text;
       return;
     }
-    const before = this.draft.count();
+    const before = this.draft.text;
     this.draft.setText(this.els.text.value);
     this.sidetoneFrom(before);
   }
@@ -169,7 +169,7 @@ export class Composer {
     const chars = breaks ? " " : e.data ?? e.dataTransfer?.getData("text/plain") ?? "";
     for (const ch of chars) {
       if (this.draft.ended) break;
-      const before = this.draft.count();
+      const before = this.draft.text;
       const typed = this.draft.typeChar(ch);
       if (typed === "unsupported") this.showNote(`Not a Morse character: ${ch}`);
       else if (typed === "limit") {
@@ -180,10 +180,9 @@ export class Composer {
     this.render();
   }
 
-  private sidetoneFrom(before: number): void {
-    const glyphs = this.draft.words.flat();
-    if (glyphs.length <= before) return;
-    this.typedTone.feed(glyphs.slice(before).map((g) => `${g.code} `).join(""));
+  private sidetoneFrom(before: string): void {
+    const glyphs = glyphsToSound(before, this.draft.text);
+    if (glyphs.length > 0) this.typedTone.feed(glyphs.map((g) => `${g.code} `).join(""));
   }
 
   private readonly onShortcut = (e: KeyboardEvent): void => {

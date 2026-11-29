@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParseError } from "../../../src/shared/morse";
-import { errorText, glyphCounter, shortcutAllowed, visibleErrors } from "../../../src/client/ui/composer-text";
+import { errorText, glyphCounter, glyphsToSound, shortcutAllowed, visibleErrors } from "../../../src/client/ui/composer-text";
 
 const err = (reason: ParseError["reason"], index: number, length: number): ParseError => ({ reason, index, length });
 
@@ -49,5 +49,24 @@ describe("glyphCounter", () => {
     { name: "typed past the limit is not clamped, so it agrees with the too-long error", count: 512, want: "512 / 500" },
   ])("$name", ({ count, want }) => {
     expect(glyphCounter(count)).toBe(want);
+  });
+});
+
+describe("glyphsToSound", () => {
+  it.each([
+    { name: "the first letter typed", before: "", after: "C", want: ["C"] },
+    { name: "a letter typed at the end", before: "CQ", after: "CQD", want: ["D"] },
+    { name: "a space typed at the end adds no glyph", before: "CQ", after: "CQ ", want: [] },
+    { name: "a prosign sounds when its > is typed", before: "CQ <S", after: "CQ <SK>", want: ["<SK>"] },
+    { name: "a letter typed after an error at the end", before: "CQ #", after: "CQ #D", want: ["D"] },
+    { name: "backspace at the end", before: "CQ DE", after: "CQ D", want: [] },
+    { name: "a letter deleted in the middle", before: "CQ DE", after: "C DE", want: [] },
+    { name: "a paste at the end sounds only what it added", before: "CQ", after: "CQ DE K", want: ["D", "E", "K"] },
+    { name: "a paste over the whole message", before: "CQ DE", after: "QRZ", want: [] },
+    { name: "a paste over the last word", before: "CQ DE", after: "CQ QRZ", want: [] },
+    { name: "a letter typed in the middle", before: "CQ K", after: "CQ D K", want: [] },
+    { name: "closing a prosign in the middle reveals glyphs that were already there", before: "CQ <DE K", after: "CQ <DE> K", want: [] },
+  ])("$name", ({ before, after, want }) => {
+    expect(glyphsToSound(before, after).map((glyph) => glyph.text)).toEqual(want);
   });
 });

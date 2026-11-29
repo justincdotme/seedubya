@@ -1,4 +1,4 @@
-import { MAX_GLYPHS, type ParseError } from "../../shared/morse";
+import { MAX_GLYPHS, parseText, type Glyph, type ParseError } from "../../shared/morse";
 
 export function visibleErrors(errors: readonly ParseError[], text: string): ParseError[] {
   return errors.filter((e) => {
@@ -34,4 +34,11 @@ export function glyphCounter(count: number): string {
 export function shortcutAllowed(focus: { tagName: string; isContentEditable: boolean } | null, insideComposer: boolean): boolean {
   if (!focus || insideComposer) return true;
   return !focus.isContentEditable && focus.tagName !== "INPUT" && focus.tagName !== "TEXTAREA";
+}
+
+// Only text added at the end sounds, so a deletion, a paste over earlier text or an edit in the middle never replays the message.
+export function glyphsToSound(before: string, after: string): Glyph[] {
+  if (!after.startsWith(before)) return [];
+  const had = parseText(before).words.flat().length;
+  return parseText(after).words.flat().slice(had);
 }
