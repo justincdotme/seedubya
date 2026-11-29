@@ -3,6 +3,8 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import type { StationApi } from "../../src/station/station";
 import { createWorker } from "../../src/worker/app";
 import type { ApiResult } from "../../src/worker/router";
+import { runInDurableObject } from "cloudflare:test";
+import type { InviteResponse, MeResponse, UserDto } from "../../src/shared/protocol";
 
 export const ORIGIN = "https://cw.example.com";
 export const ISSUER = "https://access.example.com";
@@ -129,4 +131,46 @@ export function fakeStation(): { binding: Env["STATION"]; calls: StationCall[]; 
     };
   }
   return { binding: { getByName: () => stub } as unknown as Env["STATION"], calls, forwarded };
+}
+
+export type ApiReply = { status: number; body: unknown };
+
+export async function api(email: string, method: string, path: string, body?: unknown): Promise<ApiReply> {
+  const response = await send(buildRequest(path, { method, body, token: await token({ email }) }));
+  const text = await response.text();
+  return { status: response.status, body: text === "" ? null : (JSON.parse(text) as unknown) };
+}
+
+export async function signIn(email: string): Promise<UserDto> {
+  const reply = await api(email, "GET", "/api/me");
+  if (reply.status !== 200) throw new Error(`${email} could not sign in: ${reply.status}`);
+  return (reply.body as MeResponse).user;
+}
+
+export async function inviteOnly(email: string): Promise<UserDto> {
+  const reply = await api("you@example.com", "POST", "/api/users", { email });
+  if (reply.status !== 201) throw new Error(`inviting ${email} answered ${reply.status}`);
+  return (reply.body as InviteResponse).user;
+}
+
+export async function addMember(email: string): Promise<UserDto> {
+  await inviteOnly(email);
+  return signIn(email);
+}
+
+export function stationStub() {
+  return env.STATION.getByName("station");
+}
+
+export function inStation<T>(work: (sql: SqlStorage) => T): Promise<T> {
+  return runInDurableObject(stationStub(), (_instance, state) => work(state.storage.sql));
+}
+
+// Tests share one named Station, so each starts from empty tables instead of relying on storage isolation.
+export async function resetStation(): Promise<void> {
+  await inStation((sql) => {
+    sql.exec("DELETE FROM message_recipients");
+    sql.exec("DELETE FROM messages");
+    sql.exec("DELETE FROM users");
+  });
 }

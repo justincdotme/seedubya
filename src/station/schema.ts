@@ -1,0 +1,35 @@
+const STATEMENTS: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS users (
+    id             INTEGER PRIMARY KEY,
+    email          TEXT NOT NULL UNIQUE,
+    callsign       TEXT UNIQUE,
+    status         TEXT NOT NULL CHECK (status IN ('invited', 'active', 'removed')),
+    invited_by     INTEGER REFERENCES users(id),
+    created_at     INTEGER NOT NULL,
+    joined_at      INTEGER,
+    last_active_at INTEGER
+  )`,
+  `CREATE TABLE IF NOT EXISTS messages (
+    id         INTEGER PRIMARY KEY,
+    from_user  INTEGER NOT NULL REFERENCES users(id),
+    kind       TEXT NOT NULL CHECK (kind IN ('direct', 'room')),
+    code       TEXT NOT NULL,
+    text       TEXT,
+    device     TEXT,
+    created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS message_recipients (
+    message_id        INTEGER NOT NULL REFERENCES messages(id),
+    user_id           INTEGER NOT NULL REFERENCES users(id),
+    read_at           INTEGER,
+    first_unmasked_at INTEGER,
+    PRIMARY KEY (message_id, user_id)
+  )`,
+  "CREATE INDEX IF NOT EXISTS recipients_by_user ON message_recipients (user_id, message_id)",
+  "CREATE INDEX IF NOT EXISTS messages_by_sender ON messages (from_user, created_at)",
+  "CREATE INDEX IF NOT EXISTS messages_by_kind ON messages (kind, created_at)",
+];
+
+export function createSchema(sql: SqlStorage): void {
+  for (const statement of STATEMENTS) sql.exec(statement);
+}
