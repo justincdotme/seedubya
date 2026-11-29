@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { MessageDto, SummaryListResponse, UserDto } from "../../src/shared/protocol";
-import { storeMessage, unmask } from "../../src/station/messages";
+import { openMessage, storeMessage, unmask } from "../../src/station/messages";
 import { findUserById, type UserRow } from "../../src/station/users";
 import { addMember, api, inStation, inviteOnly, resetStation, signIn, type ApiReply } from "./helpers";
 
@@ -132,6 +132,8 @@ describe("lists", () => {
     const sent = messageOf(await sendTo("you@example.com", you.id));
     const inbox = (await api("you@example.com", "GET", "/api/messages?box=inbox")).body as SummaryListResponse;
     expect(inbox.messages.map((m) => [m.id, m.read])).toEqual([[sent.id, false]]);
+    const outbox = (await api("you@example.com", "GET", "/api/messages?box=sent")).body as { messages: MessageDto[] };
+    expect(outbox.messages.map((m) => m.id)).toEqual([sent.id]);
     expect(sent.myState).toEqual({ readAt: null, firstUnmaskedAt: null });
     expect(sent.recipientState).toEqual({ readAt: null, firstUnmaskedAt: null });
   });
@@ -214,6 +216,19 @@ describe("opening", () => {
     expect(await api("you@example.com", "POST", `/api/messages/${sent.id}/open`)).toMatchObject({
       status: 200,
       body: { message: { id: sent.id, myState: null, recipientState: { readAt: null } } },
+    });
+  });
+
+  it("keeps the first read time when the recipient opens a message again", async () => {
+    const sent = messageOf(await sendTo("you@example.com", dad.id));
+    const [firstOpen, secondOpen] = await inStation((sql) => {
+      const caller = requireRow(sql, dad.id);
+      return [openMessage(sql, caller, sent.id, 5_000), openMessage(sql, caller, sent.id, 9_000)];
+    });
+    expect(firstOpen).toMatchObject({ body: { message: { myState: { readAt: 5_000 } } } });
+    expect(secondOpen).toMatchObject({ body: { message: { myState: { readAt: 5_000 } } } });
+    expect(await api("you@example.com", "POST", `/api/messages/${sent.id}/open`)).toMatchObject({
+      body: { message: { recipientState: { readAt: 5_000 } } },
     });
   });
 
