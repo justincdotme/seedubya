@@ -5,16 +5,16 @@ Send Morse code (CW) to a friend over the internet. Mailbox mode plays typed mes
 ## Requirements and install
 
 - Node 22.12 or later.
-- npm 11.10 or later. The project's `.npmrc` enforces a dependency cooldown that older npm ignores, and `engine-strict` makes older npm refuse to install.
+- npm 11.16 or later. The project's `.npmrc` enforces a dependency cooldown and an install-script policy that older npm ignores, and `engine-strict` makes older npm refuse to install.
 
 Clone the repository, then in its folder:
 
 ```bash
-npm ci --ignore-scripts
+npm ci
 npm run check
 ```
 
-`--ignore-scripts` keeps dependency install scripts from running; see [Dependency cooldown](#dependency-cooldown). `npm run check` generates the Worker types, type-checks everything, runs both test projects and builds the client into `dist/`. CI runs the same two commands on Node 24.
+No dependency install script runs; see [Dependency cooldown](#dependency-cooldown). `npm run check` generates the Worker types, type-checks everything, runs both test projects and builds the client into `dist/`. CI runs the same two commands on Node 24.
 
 The `unit` test project runs in Node. The `workers` test project runs the Worker and the Durable Object in the Workers runtime from `wrangler.test.jsonc`, a copy of `wrangler.jsonc` without the required secrets list, and passes its own placeholder values as bindings. No test reads `.env`.
 
@@ -99,7 +99,7 @@ Access handles login. The app has no login code; it verifies the token Access at
 2. Build and deploy:
 
    ```bash
-   npm ci --ignore-scripts
+   npm ci
    npm run build
    npx wrangler login
    npx wrangler deploy --secrets-file .env.production
@@ -131,9 +131,9 @@ To change a value later, such as the admin list, edit `.env.production` and run 
 
 ## Dependency cooldown
 
-No package version is installed until it has been published for at least 72 hours. The tracked `.npmrc` sets `min-release-age=3` (npm counts whole days), and `engine-strict=true` makes an npm older than 11.10, which ignores the setting, refuse to install. `npm ci` installs exactly what the lockfile says; the cooldown applies when the lockfile is created or updated.
+No package version is installed until it has been published for at least 72 hours. The tracked `.npmrc` sets `min-release-age=3` (npm counts whole days), and `engine-strict=true` makes an npm older than 11.16 refuse to install. npm before 11.10 ignores the cooldown, and npm before 11.16 ignores the install-script policy below. `npm ci` installs exactly what the lockfile says; the cooldown applies when the lockfile is created or updated.
 
-`allowScripts` in `package.json` is empty, so no package is approved to run install scripts. npm treats that list as advice rather than a rule, so every install in this project, local or in CI, passes `--ignore-scripts`.
+`.npmrc` also sets `strict-allow-scripts=true`, so every package with an install script must be listed in `allowScripts` in `package.json`, as allowed or denied, or the install fails. The list denies all three that have one: `esbuild`, `workerd` and `fsevents` (macOS only, but npm checks the whole lockfile). None of them needs its script: esbuild and workerd get their binaries from separate platform packages, and fsevents ships a prebuilt one.
 
 Tools run with `npx` from outside this project, such as `npx serve`, do not see the project's `.npmrc`. To apply the same cooldown everywhere, set it for your user:
 

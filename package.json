@@ -5,7 +5,7 @@
   "type": "module",
   "engines": {
     "node": ">=22.12.0",
-    "npm": ">=11.10.0"
+    "npm": ">=11.16.0"
   },
   "scripts": {
     "types": "wrangler types",
@@ -20,7 +20,11 @@
     "dev:access": "node dev/fake-access.mjs",
     "check": "npm run types && npm run typecheck && npm test && npm run build"
   },
-  "allowScripts": {},
+  "allowScripts": {
+    "esbuild": false,
+    "fsevents": false,
+    "workerd": false
+  },
   "devDependencies": {
     "@cloudflare/vitest-plugin": "^1.9.2",
     "typescript": "^7.0.2",

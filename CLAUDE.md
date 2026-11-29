@@ -16,7 +16,7 @@ A small web app for exchanging Morse code (CW) among a few people. The inbox pla
 
 - Dev dependencies are `wrangler`, `typescript`, `vite`, `vitest` and `@cloudflare/vitest-plugin`. Runtime dependencies are `jose` and `@floating-ui/dom`. Ask before adding anything else.
 - No package version is installed until it has been published for 72 hours. `.npmrc` enforces this with `min-release-age=3`. Never bypass it without the maintainer approving that one install.
-- Packages may not run install scripts unless they are named in `allowScripts` in `package.json`. Ask before adding a name.
+- Packages may not run install scripts unless they are allowed in `allowScripts` in `package.json`. `.npmrc` sets `strict-allow-scripts=true`, so a new package with an install script fails the install until it is listed as allowed or denied. Ask before adding a name.
 
 ## The `.env` rule
 
