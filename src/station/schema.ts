@@ -26,8 +26,8 @@ const STATEMENTS: readonly string[] = [
     PRIMARY KEY (message_id, user_id)
   )`,
   "CREATE INDEX IF NOT EXISTS recipients_by_user ON message_recipients (user_id, message_id)",
-  "CREATE INDEX IF NOT EXISTS messages_by_sender ON messages (from_user, created_at)",
-  "CREATE INDEX IF NOT EXISTS messages_by_kind ON messages (kind, created_at)",
+  "CREATE INDEX IF NOT EXISTS messages_by_sender ON messages (from_user, id)",
+  "CREATE INDEX IF NOT EXISTS messages_by_kind ON messages (kind, id)",
 ];
 
 export function createSchema(sql: SqlStorage): void {

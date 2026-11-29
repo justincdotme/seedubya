@@ -1,5 +1,11 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import { MSG_MAX_BYTES, type MessageDto, type SummaryListResponse, type UserDto } from "../../src/shared/protocol";
+import {
+  MSG_MAX_BYTES,
+  type MessageDto,
+  type MessageListResponse,
+  type SummaryListResponse,
+  type UserDto,
+} from "../../src/shared/protocol";
 import { listMessages, openMessage, storeMessage, unmask } from "../../src/station/messages";
 import { findUserById, type UserRow } from "../../src/station/users";
 import { addMember, api, inStation, inviteOnly, resetStation, signIn, type ApiReply } from "./helpers";
@@ -38,6 +44,43 @@ function requireRow(sql: SqlStorage, id: number): UserRow {
   if (row === null) throw new Error(`no user ${id}`);
   return row;
 }
+
+function rowsReadBy(sql: SqlStorage, run: (counting: SqlStorage) => void): number {
+  const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
+  const counting = {
+    exec: (query: string, ...bindings: unknown[]) => {
+      const cursor = sql.exec(query, ...bindings);
+      cursors.push(cursor);
+      return cursor;
+    },
+  } as unknown as SqlStorage;
+  run(counting);
+  return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0);
+}
+
+type Stored = { id: number; from: number; kind: "direct" | "room"; to: number[]; createdAt: number };
+
+// Every member sends, both kinds are present, and some room messages skip you as if sent before you joined.
+function storeMixedHistory(sql: SqlStorage, count: number): Stored[] {
+  const members = [you.id, dad.id, friend.id];
+  return Array.from({ length: count }, (_, n) => {
+    const from = members[n % 3]!;
+    const kind = n % 2 === 0 ? "room" : "direct";
+    const to = kind === "direct"
+      ? [n % 4 === 1 ? you.id : dad.id]
+      : members.filter((id) => id !== from && !(n % 7 === 0 && id === you.id));
+    const id = storeMessage(sql, {
+      from, kind, content: { code: HI, text: null }, device: null,
+      recipients: to.map((userId) => ({ userId, read: false })),
+    }, 1_000 + n);
+    return { id, from, kind, to, createdAt: 1_000 + n };
+  });
+}
+
+const VISIBLE_TO_YOU = {
+  sent: (message: Stored) => message.from === you.id,
+  room: (message: Stored) => message.kind === "room" && (message.from === you.id || message.to.includes(you.id)),
+};
 
 describe("sending", () => {
   it.each([
@@ -233,19 +276,53 @@ describe("lists", () => {
           recipients: [{ userId: dad.id, read: false }],
         }, 1_000 + n);
       }
-      const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
-      const counting = {
-        exec: (query: string, ...bindings: unknown[]) => {
-          const cursor = sql.exec(query, ...bindings);
-          cursors.push(cursor);
-          return cursor;
-        },
-      } as unknown as SqlStorage;
-      const reply = listMessages(counting, requireRow(sql, dad.id), "inbox", null);
-      expect((reply.body as SummaryListResponse).messages).toHaveLength(50);
-      return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0);
+      return rowsReadBy(sql, (counting) => {
+        const reply = listMessages(counting, requireRow(sql, dad.id), "inbox", null);
+        expect((reply.body as SummaryListResponse).messages).toHaveLength(50);
+      });
     });
     expect(rowsRead).toBeLessThan(200);
+  });
+
+  it.each(["sent", "room"] as const)("pages the %s box from a mixed history by id, newest first", async (box) => {
+    const history = await inStation((sql) => storeMixedHistory(sql, 180));
+    const expected = history.filter(VISIBLE_TO_YOU[box]).reverse();
+    const first = (await api("you@example.com", "GET", `/api/messages?box=${box}`)).body as MessageListResponse;
+    const before = first.messages[49]?.id;
+    const second = (await api("you@example.com", "GET", `/api/messages?box=${box}&before=${before}`)).body as MessageListResponse;
+    expect([first.more, second.more]).toEqual([true, false]);
+    expect([...first.messages, ...second.messages].map((m) => [m.id, m.from.id, m.kind, m.createdAt])).toEqual(
+      expected.map((m) => [m.id, m.from, m.kind, m.createdAt]),
+    );
+  });
+
+  it.each(["sent", "room"] as const)("starts a %s page below a before that names any message", async (box) => {
+    const history = await inStation((sql) => storeMixedHistory(sql, 180));
+    const expected = history.filter(VISIBLE_TO_YOU[box]).reverse();
+    // Clients only send ids from their own lists, but the cut must hold for any id, seen or not.
+    const hidden = history.find((m, n) => n > 60 && !VISIBLE_TO_YOU.sent(m) && !VISIBLE_TO_YOU.room(m));
+    if (hidden === undefined) throw new Error("no hidden message in the history");
+    for (const before of [hidden.id, hidden.id + 1]) {
+      const reply = (await api("you@example.com", "GET", `/api/messages?box=${box}&before=${before}`)).body as MessageListResponse;
+      const below = expected.filter((m) => m.id < before);
+      expect(reply.messages.map((m) => m.id)).toEqual(below.slice(0, 50).map((m) => m.id));
+      expect(reply.more).toBe(below.length > 50);
+    }
+  });
+
+  // Each bound covers a page's own reads, recipient lookups included, and sits well below a scan of the 600-message history.
+  it.each([
+    { box: "sent", bound: 300 },
+    { box: "room", bound: 450 },
+  ] as const)("reads a bounded number of rows for a $box page, however long the history", async ({ box, bound }) => {
+    const rowsRead = await inStation((sql) => {
+      storeMixedHistory(sql, 600);
+      return rowsReadBy(sql, (counting) => {
+        const reply = listMessages(counting, requireRow(sql, you.id), box, null);
+        expect((reply.body as MessageListResponse).messages).toHaveLength(50);
+      });
+    });
+    expect(rowsRead).toBeLessThan(bound);
   });
 
   it("leaves room messages the caller neither sent nor received out of the room box", async () => {
