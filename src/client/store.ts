@@ -1,8 +1,19 @@
 import type { MeResponse, MessageDto, MessageSummaryDto, UserDto } from "../shared/protocol";
 import type { Api, ApiFailure, ApiResult } from "./net/api";
 
-export function countUnread(inbox: readonly MessageSummaryDto[]): number {
-  return inbox.filter((m) => !m.read).length;
+export type Paged<M> = { messages: M[]; more: boolean };
+export type ListBox = "inbox" | "sent";
+
+// A fresh first page replaces the newest rows; the older pages already loaded stay below it.
+export function mergeFirstPage<M extends { id: number }>(loaded: Paged<M>, page: Paged<M>): Paged<M> {
+  const oldest = page.messages[page.messages.length - 1]?.id;
+  const kept = page.more && oldest !== undefined ? loaded.messages.filter((m) => m.id < oldest) : [];
+  return { messages: [...page.messages, ...kept], more: kept.length > 0 ? loaded.more : page.more };
+}
+
+export function appendOlderPage<M extends { id: number }>(loaded: readonly M[], page: Paged<M>): Paged<M> {
+  const have = new Set(loaded.map((m) => m.id));
+  return { messages: [...loaded, ...page.messages.filter((m) => !have.has(m.id))], more: page.more };
 }
 
 export function countRoomDevices(users: readonly UserDto[]): number {
@@ -12,9 +23,12 @@ export function countRoomDevices(users: readonly UserDto[]): number {
 export type StoreState = {
   me: UserDto | null;
   onlineTimeoutMinutes: number;
+  roomHistoryMax: number;
   users: UserDto[];
   inbox: MessageSummaryDto[];
   sent: MessageDto[];
+  unread: number;
+  more: Record<ListBox, boolean>;
   loaded: { users: boolean; inbox: boolean; sent: boolean };
   liveRoomSize: number | null;
 };
@@ -26,6 +40,8 @@ export type Store = {
   loadUsers(): Promise<ApiFailure | null>;
   loadInbox(): Promise<ApiFailure | null>;
   loadSent(): Promise<ApiFailure | null>;
+  loadOlder(box: ListBox): Promise<ApiFailure | null>;
+  markRead(id: number): void;
   setMe(user: UserDto): void;
   setLiveRoomSize(size: number | null): void;
   userById(id: number): UserDto | null;
@@ -37,8 +53,8 @@ export type Store = {
 
 export function createStore(api: Api): Store {
   const state: StoreState = {
-    me: null, onlineTimeoutMinutes: 10, users: [], inbox: [], sent: [],
-    loaded: { users: false, inbox: false, sent: false }, liveRoomSize: null,
+    me: null, onlineTimeoutMinutes: 10, roomHistoryMax: 200, users: [], inbox: [], sent: [], unread: 0,
+    more: { inbox: false, sent: false }, loaded: { users: false, inbox: false, sent: false }, liveRoomSize: null,
   };
   const listeners = new Set<() => void>();
   const changed = (): void => listeners.forEach((fn) => fn());
@@ -56,6 +72,7 @@ export function createStore(api: Api): Store {
       if (res.ok) {
         state.me = res.body.user;
         state.onlineTimeoutMinutes = res.body.onlineTimeoutMinutes;
+        state.roomHistoryMax = res.body.roomHistoryMax;
         changed();
       }
       return res;
@@ -76,7 +93,8 @@ export function createStore(api: Api): Store {
     async loadInbox() {
       const res = await api.inbox();
       if (!res.ok) return res;
-      state.inbox = res.body.messages;
+      ({ messages: state.inbox, more: state.more.inbox } = mergeFirstPage({ messages: state.inbox, more: state.more.inbox }, res.body));
+      state.unread = res.body.unread;
       state.loaded.inbox = true;
       changed();
       return null;
@@ -84,10 +102,28 @@ export function createStore(api: Api): Store {
     async loadSent() {
       const res = await api.sent();
       if (!res.ok) return res;
-      state.sent = res.body.messages;
+      ({ messages: state.sent, more: state.more.sent } = mergeFirstPage({ messages: state.sent, more: state.more.sent }, res.body));
       state.loaded.sent = true;
       changed();
       return null;
+    },
+    async loadOlder(box) {
+      if (box === "inbox") {
+        const res = await api.inbox(state.inbox[state.inbox.length - 1]?.id);
+        if (!res.ok) return res;
+        ({ messages: state.inbox, more: state.more.inbox } = appendOlderPage(state.inbox, res.body));
+        state.unread = res.body.unread;
+      } else {
+        const res = await api.sent(state.sent[state.sent.length - 1]?.id);
+        if (!res.ok) return res;
+        ({ messages: state.sent, more: state.more.sent } = appendOlderPage(state.sent, res.body));
+      }
+      changed();
+      return null;
+    },
+    markRead(id) {
+      state.inbox = state.inbox.map((m) => (m.id === id ? { ...m, read: true } : m));
+      changed();
     },
     setMe(user) {
       state.me = user;
@@ -103,7 +139,7 @@ export function createStore(api: Api): Store {
       return userById(id)?.online ?? false;
     },
     unreadCount() {
-      return countUnread(state.inbox);
+      return state.unread;
     },
     roomDevices() {
       return state.liveRoomSize ?? countRoomDevices(state.users);

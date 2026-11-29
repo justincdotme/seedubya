@@ -71,6 +71,20 @@ seed({ id: 405, kind: "room", fromUser: SIM, device: "Shack", createdAt: BASE - 
   code: "-.-. --.- / -.-. --.-- / -.. . / -. .---- -.-. .- .-.. .-.. / ...-.-", text: null }, [{ id: ME }, { id: 11 }, { id: 12 }]);
 seed({ id: 406, kind: "direct", fromUser: SIM, device: "Shack", createdAt: BASE - 48 * MIN, ...typed("GM OM HW ARE U? <SK>") }, [{ id: ME }]);
 
+// #/inbox?history=long adds older messages so every list runs past one page; the default stays the prototype's sample data.
+if (/[?&]history=long/.test(location.hash)) {
+  for (let n = 0; n < 390; n += 1) {
+    const at = BASE - 6 * DAY - (390 - n) * 30 * MIN;
+    const body = typed(`QSO ${n + 1} <SK>`);
+    const slot = n % 5;
+    const read = n % 3 === 0 ? {} : { readAt: at + MIN };
+    if (slot === 0) seed({ id: n + 1, kind: "direct", fromUser: ME, device: "Laptop", createdAt: at, ...body }, [{ id: SIM, readAt: at + MIN }]);
+    else if (slot === 1) seed({ id: n + 1, kind: "direct", fromUser: SIM, device: "Shack", createdAt: at, ...body }, [{ id: ME, ...read }]);
+    else if (n % 2 === 0) seed({ id: n + 1, kind: "room", fromUser: SIM, device: "Shack", createdAt: at, ...body }, [{ id: ME, ...read }, { id: 11 }]);
+    else seed({ id: n + 1, kind: "room", fromUser: ME, device: "Laptop", createdAt: at, ...body }, [{ id: SIM, readAt: at }, { id: 11 }]);
+  }
+}
+
 let nextId = 500;
 let connSeq = 0;
 let simReplyIndex = 0;
@@ -250,6 +264,8 @@ async function request(method: string, path: string, body?: unknown): Promise<Ra
     const raw = url.searchParams.get("before");
     const before = raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
     const box = url.searchParams.get("box");
+    // older=fail in the hash makes every older page fail, to show the inline failure and its RETRY.
+    if (before !== null && /[?&]older=fail/.test(location.hash)) return { failed: true };
     if (box === "inbox") {
       const unread = recipients.filter((r) => r.userId === ME && r.readAt === null).length;
       return reply(200, { ...page(messages.filter((x) => recFor(x.id, ME)), before, summaryJson), unread });

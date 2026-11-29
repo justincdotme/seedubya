@@ -5,6 +5,7 @@ import { formatTime } from "../clock";
 import type { AppContext, View } from "../context";
 import type { ApiFailure } from "../net/api";
 import type { Route } from "../route";
+import type { ListBox } from "../store";
 import { Composer } from "../ui/composer";
 import { GLYPH, clear, dot, h, highlighter, lamp, renderCells, renderTape, seg, setPressed, toast, toggle } from "../ui/dom";
 import { play, stopPlayback } from "../ui/play";
@@ -29,6 +30,10 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
   let composer: Composer | null = null;
   let destroyed = false;
   const failures: { inbox: ApiFailure | null; sent: ApiFailure | null; users: ApiFailure | null } = { inbox: null, sent: null, users: null };
+  const older: Record<ListBox, { loading: boolean; failure: ApiFailure | null }> = {
+    inbox: { loading: false, failure: null },
+    sent: { loading: false, failure: null },
+  };
   const retry = (fn: () => void): HTMLButtonElement =>
     h("button", { type: "button", class: "btn btn--ivory btn--small", onclick: fn }, "RETRY");
 
@@ -87,7 +92,27 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
       h("span", null, playButton(() => messageWords(m.code, m.text), false)));
   }
 
+  async function loadOlder(box: ListBox): Promise<void> {
+    if (older[box].loading) return;
+    older[box] = { loading: true, failure: null };
+    renderList();
+    const failure = await store.loadOlder(box);
+    older[box] = { loading: false, failure };
+    if (!destroyed) renderList();
+  }
+
+  function olderControl(box: ListBox): HTMLElement[] {
+    if (!store.state.more[box]) return [];
+    const { loading, failure } = older[box];
+    if (failure) return [h("div", { class: "list-empty" }, "Could not load older messages."), retry(() => void loadOlder(box))];
+    return [h("button", { type: "button", class: "btn btn--ivory btn--small", disabled: loading, onclick: () => void loadOlder(box) },
+      loading ? `LOADING${GLYPH.ellipsis}` : "OLDER")];
+  }
+
+  let placed = false;
   function renderList(): void {
+    // Rebuilding the list would otherwise jump back to the top, away from the rows an OLDER press just added.
+    const scrolled = listCol.querySelector(".list")?.scrollTop ?? 0;
     clear(listCol).append(renderTabs());
     const list = h("div", { class: "list" });
     if (listTab === "people") {
@@ -104,7 +129,15 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
     else if (!sent && store.state.inbox.length === 0) list.append(h("div", { class: "list-empty" }, "No messages yet."));
     else if (sent) store.state.sent.forEach((m) => list.append(sentSlip(m)));
     else store.state.inbox.forEach((m) => list.append(inboxSlip(m)));
+    if (loaded) list.append(...olderControl(listTab));
     listCol.append(list, h("a", { href: "#/write", class: route.name === "write" ? "btn btn--dark fab is-active" : "btn btn--dark fab" }, `${GLYPH.write} WRITE`));
+    list.scrollTop = scrolled;
+    // Opening a message from an older page mounts a fresh view, which would start the list at the top.
+    const current = list.querySelector<HTMLElement>('[aria-current="true"]');
+    if (!placed && current) {
+      placed = true;
+      current.scrollIntoView({ block: "center" });
+    }
   }
 
   function removeControl(u: UserDto): HTMLElement {
@@ -259,6 +292,7 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
     }
     // Only a recipient's open changes read state.
     if (m.myState) {
+      store.markRead(m.id);
       void store.loadInbox().then(() => {
         if (!destroyed) renderList();
       });
