@@ -1,10 +1,30 @@
 <!doctype html>
 <html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>seedubya</title>
-    <script type="module" src="./main.ts"></script>
-  </head>
-  <body></body>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="dark">
+<title>seedubya</title>
+<link rel="stylesheet" href="./style.css">
+</head>
+<body>
+<div class="app" id="app">
+  <header class="topbar">
+    <span class="brand">SEEDUBYA</span>
+    <nav class="mode-switch" aria-label="Mode">
+      <a href="#/inbox" id="nav-messages">MESSAGES</a>
+      <a href="#/live" id="nav-live">LIVE <span class="room-count" id="room-count"></span></a>
+    </nav>
+    <span class="spacer"></span>
+    <span class="id-plate" id="id-plate"></span>
+    <span class="conn topbar-conn" id="topbar-conn"></span>
+    <button type="button" class="knob" id="btn-help" aria-label="Reference sheet"><span>?</span></button>
+    <button type="button" class="knob" id="btn-settings" aria-label="Settings"><span>&#9881;</span></button>
+  </header>
+  <div class="sound-banner" id="sound-banner" hidden><span>SOUND IS OFF UNTIL YOU TAP</span><button type="button" class="btn btn--ivory btn--small" id="btn-sound">ENABLE SOUND</button></div>
+  <div class="sys-banner" id="sys-banner" role="alert" hidden></div>
+  <main class="view" id="view"></main>
+</div>
+<script type="module" src="./main.ts"></script>
+</body>
 </html>
