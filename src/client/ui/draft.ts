@@ -261,6 +261,7 @@ export class Draft {
   }
 
   // A keyed glyph joins the last typed word only where re-reading the text would, so a switch back to TEXT keeps the code.
+  // Text ending in an unclosed < would read as open here, but every caller has cut it off or refused it first.
   private typedWordOpen(): boolean {
     const words = this.parsed.words.length;
     return words > 0 && parseText(`${this.typed}E`).words.length === words;

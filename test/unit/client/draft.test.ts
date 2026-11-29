@@ -577,6 +577,18 @@ describe("streaming", () => {
     expect(sent).toEqual([".", "-", " ", "/"]);
   });
 
+  it("drops an open prosign on the switch to CW and keeps the keyed code on the switch back", () => {
+    const { draft, sent } = streamingDraft();
+    for (const ch of "HI <S") draft.typeChar(ch);
+    draft.setMode("cw");
+    expect(draft.text).toBe("HI ");
+    expect(sent).toEqual([".... ", ".. ", "/"]);
+    key(draft, ".");
+    expect(draft.setMode("text")).toEqual({ ok: true });
+    expect(draft.message()).toEqual({ code: ".... .. / .", text: "HI E" });
+    expect(sent).toEqual([".... ", ".. ", "/", ".", " "]);
+  });
+
   it("sends the break of a glyph still being keyed once when switching to TEXT", () => {
     const { draft, sent } = streamingDraft();
     draft.setMode("cw");
