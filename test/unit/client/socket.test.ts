@@ -279,6 +279,19 @@ describe("createRoomSocket", () => {
     expect(h.status()).toEqual({ state: "idle" });
   });
 
+  it("keeps a removal stop when a late probe answer says expired", async () => {
+    const h = setup();
+    let answer: (result: ApiResult<MeResponse>) => void = () => {};
+    h.me.mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    h.room.open();
+    h.failTimes(5);
+    h.last().drop(4403);
+    expect(h.status()).toEqual({ state: "stopped", reason: "removed" });
+    answer({ ok: false, status: 401, error: "expired" });
+    await settle();
+    expect(h.status()).toEqual({ state: "stopped", reason: "removed" });
+  });
+
   it.each<[number, StopReason]>([
     [4403, "removed"],
     [4429, "rate"],

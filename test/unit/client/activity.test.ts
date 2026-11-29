@@ -59,4 +59,41 @@ describe("createActivity", () => {
     tracker.nudge();
     expect(activity).toHaveBeenCalledTimes(1);
   });
+
+  it("sends again on the next nudge after a call fails", async () => {
+    const { tracker, activity, at } = setup();
+    activity.mockResolvedValueOnce({ ok: false, status: 0, error: "network" } as ApiResult<null>);
+    tracker.nudge();
+    await Promise.resolve();
+    await Promise.resolve();
+    at(1);
+    tracker.nudge();
+    expect(activity).toHaveBeenCalledTimes(2);
+  });
+
+  it("does not send while a call is in flight", () => {
+    const { tracker, activity, at } = setup();
+    activity.mockReturnValueOnce(new Promise(() => {}));
+    tracker.nudge();
+    at(600_000);
+    tracker.nudge();
+    expect(activity).toHaveBeenCalledTimes(1);
+  });
+
+  it("holds off the next nudge for half the timeout after a successful call", async () => {
+    const { tracker, activity, at } = setup();
+    activity.mockImplementationOnce(async () => {
+      tracker.contact();
+      return { ok: true, status: 204, body: null };
+    });
+    tracker.nudge();
+    await Promise.resolve();
+    await Promise.resolve();
+    at(300_000);
+    tracker.nudge();
+    expect(activity).toHaveBeenCalledTimes(1);
+    at(300_001);
+    tracker.nudge();
+    expect(activity).toHaveBeenCalledTimes(2);
+  });
 });

@@ -21,7 +21,7 @@ function connect(path: string): SocketLike {
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
   const ws = new WebSocket(url);
   const socket: SocketLike = {
-    // The room socket can try to send between a drop and its close event; the browser would throw.
+    // send() throws while CONNECTING and silently drops data once CLOSING or CLOSED; only OPEN delivers.
     send: (data) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(data);
     },
