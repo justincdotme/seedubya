@@ -43,3 +43,60 @@ describe("setMe", () => {
     expect(store.state.users.map((u) => u.callsign)).toEqual(["N0CALL", null]);
   });
 });
+
+describe("loadUsers", () => {
+  const self = user(7, 0);
+  const meBody = { ok: true, status: 200, body: { user: self, onlineTimeoutMinutes: 10 } };
+
+  it("refreshes the member's own record from the list, so the top bar sees the room count change", async () => {
+    const api = {
+      me: async () => meBody,
+      users: async () => ({ ok: true, status: 200, body: { users: [{ ...self, online: true, inRoom: 1 }] } }),
+    } as unknown as Api;
+    const store = createStore(api);
+    await store.loadMe();
+    await store.loadUsers();
+    expect(store.me().inRoom).toBe(1);
+  });
+
+  it("a list requested before the welcome form saved keeps the new callsign", async () => {
+    let answer: (users: UserDto[]) => void = () => {};
+    const api = {
+      me: async () => meBody,
+      users: () => new Promise((done) => {
+        answer = (users) => done({ ok: true, status: 200, body: { users } });
+      }),
+    } as unknown as Api;
+    const store = createStore(api);
+    await store.loadMe();
+    const loading = store.loadUsers();
+    store.setMe({ ...self, callsign: "N0CALL" });
+    answer([self, user(9, 0)]);
+    await loading;
+    expect(store.me().callsign).toBe("N0CALL");
+    expect(store.state.users.map((u) => u.callsign)).toEqual(["N0CALL", null]);
+  });
+});
+
+describe("roomDevices", () => {
+  it.each([
+    { name: "the live room's own count wins over the user list", size: 1, want: 1 },
+    { name: "outside the room the user list is counted", size: null, want: 3 },
+  ])("$name", async ({ size, want }) => {
+    const api = { users: async () => ({ ok: true, status: 200, body: { users: [user(7, 2), user(9, 1)] } }) } as unknown as Api;
+    const store = createStore(api);
+    await store.loadUsers();
+    store.setLiveRoomSize(size);
+    expect(store.roomDevices()).toBe(want);
+  });
+});
+
+describe("isOnline", () => {
+  it("works when called without the store as its receiver", async () => {
+    const api = { users: async () => ({ ok: true, status: 200, body: { users: [user(9, 1)] } }) } as unknown as Api;
+    const store = createStore(api);
+    await store.loadUsers();
+    const { isOnline } = store;
+    expect(isOnline(9)).toBe(true);
+  });
+});

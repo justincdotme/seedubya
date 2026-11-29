@@ -152,6 +152,7 @@ export function createApp(ctx: AppContext): App {
   }
 
   function start(): void {
+    if (booted) return;
     booted = true;
     const entry = parseRoute(location.hash);
     if (STATE_ROUTES.has(entry.name) || location.hash === "") history.replaceState(null, "", "#/inbox");
@@ -172,9 +173,12 @@ export function createApp(ctx: AppContext): App {
     const err = h("div", { class: "form-err", role: "alert", style: { color: "#8a2b1f" } });
     const save = h("button", { type: "button", class: "btn btn--dark" }, "SAVE CALLSIGN");
     save.addEventListener("click", async () => {
+      // A second tap would send a second PUT while the first is in flight.
+      save.disabled = true;
       err.textContent = "";
       const res = await ctx.api.setCallsign(input.value);
       if (!res.ok) {
+        save.disabled = false;
         err.textContent = callsignError(res);
         return;
       }

@@ -18,8 +18,15 @@ export const GLYPH = {
 } as const;
 
 type Handler = (event: never) => void;
-type PropValue = string | number | boolean | null | undefined | Handler | Partial<CSSStyleDeclaration>;
-export type Props = Record<string, PropValue>;
+// Without the object bound a string would pass, since it shares `length` with CSSStyleDeclaration.
+type Style = object & Partial<CSSStyleDeclaration>;
+type Unset = null | undefined | false;
+// A string under style or on* would become an attribute that default-src 'self' blocks.
+export type Props = {
+  [key: string]: string | number | boolean | null | undefined | Handler | Style;
+  [key: `on${string}`]: Handler | Unset;
+  style?: Style | Unset;
+};
 export type Child = Node | string | number | null | undefined | false | readonly Child[];
 
 export function h<K extends keyof HTMLElementTagNameMap>(
@@ -31,11 +38,15 @@ export function h<K extends keyof HTMLElementTagNameMap>(
   if (props) {
     for (const [key, value] of Object.entries(props)) {
       if (value === null || value === undefined || value === false) continue;
-      if (typeof value === "function") el.addEventListener(key.slice(2).toLowerCase(), value as unknown as EventListener);
+      const handler = typeof value === "function";
+      if (handler !== key.startsWith("on")) throw new TypeError(`h(): ${key} ${handler ? "cannot take" : "needs"} a function`);
+      if (handler) el.addEventListener(key.slice(2).toLowerCase(), value as unknown as EventListener);
       else if (key === "class") el.className = String(value);
       // CSSOM writes are allowed under default-src 'self'; a style attribute would be blocked.
-      else if (key === "style" && typeof value === "object") Object.assign(el.style, value);
-      else if (key === "value" && "value" in el) (el as HTMLInputElement).value = String(value);
+      else if (key === "style") {
+        if (typeof value !== "object") throw new TypeError("h(): style needs an object");
+        Object.assign(el.style, value);
+      } else if (key === "value" && "value" in el) (el as HTMLInputElement).value = String(value);
       else el.setAttribute(key, value === true ? "" : String(value));
     }
   }

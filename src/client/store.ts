@@ -42,6 +42,8 @@ export function createStore(api: Api): Store {
   };
   const listeners = new Set<() => void>();
   const changed = (): void => listeners.forEach((fn) => fn());
+  const userById = (id: number): UserDto | null =>
+    state.users.find((u) => u.id === id) ?? (state.me?.id === id ? state.me : null);
 
   return {
     state,
@@ -59,9 +61,12 @@ export function createStore(api: Api): Store {
       return res;
     },
     async loadUsers() {
+      const meBefore = state.me;
       const res = await api.users();
       if (!res.ok) return res;
-      state.users = res.body.users;
+      // A record set while the list was in flight, such as the callsign the welcome form saved, is newer than the list's copy.
+      const fresher = state.me !== meBefore ? state.me : null;
+      state.users = fresher ? res.body.users.map((u) => (u.id === fresher.id ? fresher : u)) : res.body.users;
       state.loaded.users = true;
       const self = state.users.find((u) => u.id === state.me?.id);
       if (self) state.me = self;
@@ -93,11 +98,9 @@ export function createStore(api: Api): Store {
       state.liveRoomSize = size;
       changed();
     },
-    userById(id) {
-      return state.users.find((u) => u.id === id) ?? (state.me?.id === id ? state.me : null);
-    },
+    userById,
     isOnline(id) {
-      return this.userById(id)?.online ?? false;
+      return userById(id)?.online ?? false;
     },
     unreadCount() {
       return countUnread(state.inbox);

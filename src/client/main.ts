@@ -3,6 +3,7 @@ import { transport } from "#transport";
 import { createApp, type App } from "./app";
 import { createAudio } from "./audio/context";
 import { createPreviewLock, type AppContext } from "./context";
+import { createExpiry } from "./expiry";
 import { createAutoAdjust } from "./keying/adjust";
 import { createActivity, type Activity } from "./net/activity";
 import { createApi } from "./net/api";
@@ -20,11 +21,11 @@ function localStorageOrNull(): StorageLike | null {
 
 let app: App | null = null;
 let activity: Activity | null = null;
-const expiredListeners = new Set<() => void>();
+const expiry = createExpiry();
 const api = createApi(transport, {
   onExpired: () => {
     app?.expired();
-    for (const listener of expiredListeners) listener();
+    expiry.expire();
   },
   onContact: () => activity?.contact(),
 });
@@ -44,12 +45,8 @@ const ctx: AppContext = {
   utc,
   backoffRandom,
   previewLock: createPreviewLock(),
-  onExpired(listener) {
-    expiredListeners.add(listener);
-    return () => {
-      expiredListeners.delete(listener);
-    };
-  },
+  expired: expiry.expired,
+  onExpired: expiry.onExpired,
 };
 
 app = createApp(ctx);

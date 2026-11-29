@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { formatAgo, formatTime } from "../../../src/client/clock";
 
 const NOW = Date.UTC(2026, 10, 28, 10, 0, 0); // Sat 28 Nov 2026, 10:00 UTC
@@ -13,6 +13,25 @@ describe("formatTime", () => {
     { name: "older shows day and month", ts: Date.UTC(2026, 10, 21, 9, 0), want: "21 Nov" },
   ])("$name", ({ ts, want }) => {
     expect(formatTime(ts, at)).toBe(want);
+  });
+});
+
+describe("formatTime in the browser's zone", () => {
+  const original = process.env.TZ;
+  afterEach(() => {
+    if (original === undefined) delete process.env.TZ;
+    else process.env.TZ = original;
+  });
+
+  // Both zones have no daylight saving time, so the offsets hold whatever the date.
+  it.each([
+    { name: "west of UTC, a minute before local midnight was yesterday", zone: "Etc/GMT+10", ts: Date.UTC(2026, 10, 28, 9, 59), want: "yesterday" },
+    { name: "east of UTC, the previous UTC date can be today", zone: "Asia/Tokyo", ts: Date.UTC(2026, 10, 27, 16, 0), want: "01:00" },
+    { name: "east of UTC, local yesterday", zone: "Asia/Tokyo", ts: Date.UTC(2026, 10, 27, 14, 0), want: "yesterday" },
+  ])("$name", ({ zone, ts, want }) => {
+    process.env.TZ = zone;
+    expect(new Date(NOW).getTimezoneOffset()).not.toBe(0);
+    expect(formatTime(ts, { now: NOW, utc: false })).toBe(want);
   });
 });
 
