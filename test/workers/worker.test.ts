@@ -30,6 +30,7 @@ const refusals: Array<{ why: string; credentials: () => Promise<RequestOptions> 
   { why: "the wrong audience", credentials: async () => ({ token: await token({ audience: "other-aud" }) }) },
   { why: "the wrong issuer", credentials: async () => ({ token: await token({ issuer: "https://other.example.com" }) }) },
   { why: "an expired token", credentials: async () => ({ token: await token({ expiresAt: nowSeconds() - 30 }) }) },
+  { why: "a token with no expiry", credentials: async () => ({ token: await token({ expiresAt: null }) }) },
   { why: "a token without an email", credentials: async () => ({ token: await token({ email: null }) }) },
 ];
 

@@ -34,7 +34,7 @@ export type TokenOptions = {
   email?: string | null;
   issuer?: string;
   audience?: string;
-  expiresAt?: number;
+  expiresAt?: number | null;
   signer?: "trusted" | "stranger";
 };
 
@@ -42,13 +42,13 @@ export async function token(options: TokenOptions = {}): Promise<string> {
   const { privateKey } = await (options.signer === "stranger" ? stranger() : trusted());
   const now = Math.floor(Date.now() / 1000);
   const claims = options.email === null ? {} : { email: options.email ?? "you@example.com" };
-  return new SignJWT(claims)
+  const jwt = new SignJWT(claims)
     .setProtectedHeader({ alg: "RS256", kid: KEY_ID })
     .setIssuer(options.issuer ?? ISSUER)
     .setAudience(options.audience ?? AUDIENCE)
-    .setIssuedAt(now - 60)
-    .setExpirationTime(options.expiresAt ?? now + 300)
-    .sign(privateKey);
+    .setIssuedAt(now - 60);
+  if (options.expiresAt !== null) jwt.setExpirationTime(options.expiresAt ?? now + 300);
+  return jwt.sign(privateKey);
 }
 
 export function testWorker(): Promise<ExportedHandler<Env>> {

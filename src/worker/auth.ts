@@ -45,6 +45,7 @@ export async function authenticate(
       issuer: config.teamDomain,
       audience: config.aud,
       algorithms: ["RS256"],
+      requiredClaims: ["exp"],
     });
     return normalizeEmail(payload.email);
   } catch {
