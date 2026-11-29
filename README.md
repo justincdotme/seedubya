@@ -157,6 +157,7 @@ When a limit is hit, requests fail with errors until 00:00 UTC. Nothing is charg
 - **An open live room connection outlives an expired session.** The token is checked when the connection opens, so it stays open until it closes, even after the Access session ends. Removing a member closes their connections at once.
 - **Settings are per device.** Speeds, tone, key binding, keying values, display choices and the device nickname are kept in the browser. Another browser, a private window or clearing site data starts from the defaults.
 - **The live room holds 16 connections**, at most 3 per member. A connection beyond that is refused as full.
+- **The live room feed loads at most `ROOM_HISTORY_MAX` saved messages**, scrolling up included. Older room messages are still in Inbox and Sent.
 - One live room for everyone. Messages cannot be edited or deleted, and there are no push notifications.
 
 ## The mock build

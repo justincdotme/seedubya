@@ -94,6 +94,27 @@ export function unseenScrollback<M extends { id: number }>(messages: readonly M[
   return messages.filter((m) => !savedIds.has(m.id));
 }
 
+export type RoomHistory = { before: number | null; more: boolean; loaded: number; loading: boolean; failed: boolean };
+export const ROOM_HISTORY_START: RoomHistory = { before: null, more: true, loaded: 0, loading: false, failed: false };
+const NEAR_TOP_PX = 200;
+
+// A failed load stays put until RETRY, because API calls are never retried on their own.
+export function wantsOlderRoom(history: RoomHistory, scrollTop: number, cap: number): boolean {
+  return scrollTop < NEAR_TOP_PX && history.before !== null && history.more && history.loaded < cap && !history.loading && !history.failed;
+}
+
+// The cap counts every saved message the feed loaded, so a page that crosses it keeps only its newest rows.
+export function takeRoomPage<M extends { id: number }>(
+  history: RoomHistory, page: { messages: readonly M[]; more: boolean }, cap: number,
+): { messages: M[]; history: RoomHistory } {
+  const messages = page.messages.slice(0, Math.max(0, cap - history.loaded));
+  const oldest = messages.reduce<number | null>((low, m) => (low === null || m.id < low ? m.id : low), null);
+  return {
+    messages,
+    history: { before: oldest ?? history.before, more: page.more, loaded: history.loaded + messages.length, loading: false, failed: false },
+  };
+}
+
 export type LiveMsgTarget = "card" | "new" | "skip";
 
 // Scrollback can show a saved message before its msg frame arrives, and a second card for it would repeat the message.

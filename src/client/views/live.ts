@@ -14,8 +14,8 @@ import { play, stopPlayback } from "../ui/play";
 import { messageWords, senderLabel } from "../ui/view-model";
 import {
   awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute, needsUserReload,
-  openUnlessExpired, roomRows, stalePlayers, unseenScrollback,
-  type CardStatus, type RevealQueue, type SenderCard, type UnmaskCandidate,
+  openUnlessExpired, ROOM_HISTORY_START, roomRows, stalePlayers, takeRoomPage, unseenScrollback, wantsOlderRoom,
+  type CardStatus, type RevealQueue, type RoomHistory, type SenderCard, type UnmaskCandidate,
 } from "./live-model";
 
 type CardInit = { key: string; conn: string; from: number; device: string; mine: boolean; recipient: boolean };
@@ -209,6 +209,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   const cards = new Map<string, TxCard>();
   const players = new Map<string, { player: SymbolPlayer; queue: RevealQueue }>();
   const unmask = createUnmaskLedger();
+  let history: RoomHistory = ROOM_HISTORY_START;
   const topConn = document.getElementById("topbar-conn");
 
   const wrap = h("div", { class: "live" });
@@ -575,17 +576,24 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
     rosterEntries(plate);
   }
 
+  // The first page pins the feed to the newest message; each older page goes on top without moving what the member is reading.
   async function loadScrollback(): Promise<void> {
-    const res = await api.room();
+    if (history.loading) return;
+    const first = history.before === null;
+    history = { ...history, loading: true, failed: false };
+    const res = await api.room(history.before ?? undefined);
     if (destroyed) return;
     if (!res.ok) {
+      history = { ...history, loading: false, failed: true };
       const line = h("div", { class: "err-line" }, "Could not load earlier room messages. ");
       line.append(h("button", { type: "button", class: "btn btn--ivory btn--small", onclick: () => { line.remove(); void loadScrollback(); } }, "RETRY"));
       feedInner.prepend(line);
       return;
     }
+    const taken = takeRoomPage(history, res.body, store.state.roomHistoryMax);
+    history = taken.history;
     const older = document.createDocumentFragment();
-    for (const m of unseenScrollback(res.body.messages, savedIds()).reverse()) {
+    for (const m of unseenScrollback(taken.messages, savedIds()).reverse()) {
       const key = txKey("saved", String(m.id));
       const card = new TxCard(ctx, { key, conn: "saved", from: m.from.id, device: m.device ?? "", mine: m.from.id === me.id, recipient: m.myState !== null }, () => false);
       card.heard = true;
@@ -594,10 +602,22 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       cards.set(key, card);
       older.append(card.el);
     }
+    const fromBottom = feed.scrollHeight - feed.scrollTop;
     feedInner.prepend(older);
     revealText();
-    scrollFeed(true);
+    if (first) {
+      scrollFeed(true);
+      requestAnimationFrame(loadOlderNearTop);
+    } else {
+      feed.scrollTop = feed.scrollHeight - fromBottom;
+      loadOlderNearTop();
+    }
   }
+
+  function loadOlderNearTop(): void {
+    if (!destroyed && wantsOlderRoom(history, feed.scrollTop, store.state.roomHistoryMax)) void loadScrollback();
+  }
+  feed.addEventListener("scroll", loadOlderNearTop, { passive: true });
 
   const socket = createRoomSocket({
     transport: ctx.transport,

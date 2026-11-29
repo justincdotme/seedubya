@@ -3,7 +3,8 @@ import type { RoomEntry, UserDto } from "../../../src/shared/protocol";
 import { createExpiry } from "../../../src/client/expiry";
 import {
   awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute, needsUserReload,
-  openUnlessExpired, roomRows, stalePlayers, unmaskTargets, unseenScrollback,
+  openUnlessExpired, ROOM_HISTORY_START, roomRows, stalePlayers, takeRoomPage, unmaskTargets, unseenScrollback, wantsOlderRoom,
+  type RoomHistory,
 } from "../../../src/client/views/live-model";
 
 const user = (id: number, status: UserDto["status"] = "active"): UserDto => ({
@@ -168,6 +169,64 @@ describe("unseenScrollback", () => {
     { name: "a retry skips what an earlier load already showed", saved: [412, 411, 410], want: [] },
   ])("$name", ({ saved, want }) => {
     expect(unseenScrollback(messages, new Set(saved)).map((m) => m.id)).toEqual(want);
+  });
+});
+
+describe("wantsOlderRoom", () => {
+  const ready: RoomHistory = { before: 300, more: true, loaded: 50, loading: false, failed: false };
+  it.each([
+    { name: "near the top with more to load", history: ready, scrollTop: 40, want: true },
+    { name: "at the very top", history: ready, scrollTop: 0, want: true },
+    { name: "far from the top", history: ready, scrollTop: 900, want: false },
+    { name: "a load already in flight", history: { ...ready, loading: true }, scrollTop: 0, want: false },
+    { name: "the server has nothing older", history: { ...ready, more: false }, scrollTop: 0, want: false },
+    { name: "the cap is reached", history: { ...ready, loaded: 200 }, scrollTop: 0, want: false },
+    { name: "one short of the cap", history: { ...ready, loaded: 199 }, scrollTop: 0, want: true },
+    { name: "a failed load waits for RETRY", history: { ...ready, failed: true }, scrollTop: 0, want: false },
+    { name: "the first page has not arrived", history: ROOM_HISTORY_START, scrollTop: 0, want: false },
+  ])("$name", ({ history, scrollTop, want }) => {
+    expect(wantsOlderRoom(history, scrollTop, 200)).toBe(want);
+  });
+});
+
+describe("takeRoomPage", () => {
+  const page = (from: number, n: number, more: boolean) => ({ messages: Array.from({ length: n }, (_, i) => ({ id: from - i })), more });
+  it.each([
+    {
+      name: "the first page sets the next before to its oldest id",
+      history: { ...ROOM_HISTORY_START, loading: true }, page: page(400, 50, true), cap: 200,
+      want: { kept: [400, 351], history: { before: 351, more: true, loaded: 50, loading: false, failed: false } },
+    },
+    {
+      name: "an older page moves before down and counts toward the cap",
+      history: { before: 351, more: true, loaded: 50, loading: true, failed: false }, page: page(350, 50, true), cap: 200,
+      want: { kept: [350, 301], history: { before: 301, more: true, loaded: 100, loading: false, failed: false } },
+    },
+    {
+      name: "a page past the cap keeps only the newest rows up to it",
+      history: { before: 251, more: true, loaded: 150, loading: true, failed: false }, page: page(250, 50, true), cap: 180,
+      want: { kept: [250, 221], history: { before: 221, more: true, loaded: 180, loading: false, failed: false } },
+    },
+    {
+      name: "a cap below one page trims the first page",
+      history: ROOM_HISTORY_START, page: page(400, 50, true), cap: 10,
+      want: { kept: [400, 391], history: { before: 391, more: true, loaded: 10, loading: false, failed: false } },
+    },
+    {
+      name: "the last page ends the history",
+      history: { before: 301, more: true, loaded: 100, loading: true, failed: false }, page: page(300, 12, false), cap: 200,
+      want: { kept: [300, 289], history: { before: 289, more: false, loaded: 112, loading: false, failed: false } },
+    },
+    {
+      name: "an empty room keeps no before",
+      history: ROOM_HISTORY_START, page: page(0, 0, false), cap: 200,
+      want: { kept: [], history: { before: null, more: false, loaded: 0, loading: false, failed: false } },
+    },
+  ])("$name", ({ history, page, cap, want }) => {
+    const taken = takeRoomPage(history, page, cap);
+    const ids = taken.messages.map((m) => m.id);
+    expect({ kept: ids.length ? [ids[0], ids[ids.length - 1]] : [], history: taken.history }).toEqual(want);
+    expect(ids).toEqual(page.messages.slice(0, ids.length).map((m) => m.id));
   });
 });
 
