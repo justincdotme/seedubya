@@ -122,7 +122,20 @@ describe("membership", () => {
   it("cancels an invite when an invited member is removed", async () => {
     const stranger = await inviteOnly("stranger@example.com");
     await api("you@example.com", "POST", `/api/users/${stranger.id}/remove`);
-    expect((await api("stranger@example.com", "GET", "/api/me")).status).toBe(403);
+    expect(await api("stranger@example.com", "GET", "/api/me")).toEqual({
+      status: 403,
+      body: { error: "not_member", username: "stranger@example.com" },
+    });
+  });
+
+  it("keeps an admin email with a removed row out until an admin re-invites it", async () => {
+    await signIn("dad@example.com");
+    await inStation((sql) => sql.exec("UPDATE users SET status = 'removed' WHERE email = ?", "dad@example.com"));
+    expect(await api("dad@example.com", "GET", "/api/me")).toEqual({
+      status: 403,
+      body: { error: "not_member", username: "dad@example.com" },
+    });
+    expect(await inStation((sql) => requireUser(sql, "dad@example.com").status)).toBe("removed");
   });
 
   it.each([
@@ -196,9 +209,39 @@ describe("member list", () => {
       ["stranger@example.com", "invited", false, false],
     ]);
   });
+
+  it("hides removed members from a member and shows them to an admin", async () => {
+    await signIn("you@example.com");
+    const friend = await addMember("friend@example.com");
+    await addMember("other@example.com");
+    await api("you@example.com", "POST", `/api/users/${friend.id}/remove`);
+    const names = (reply: ApiReply) => (reply.body as UsersResponse).users.map((user) => user.username);
+    expect(names(await api("other@example.com", "GET", "/api/users"))).toEqual([
+      "you@example.com",
+      "other@example.com",
+    ]);
+    expect(names(await api("you@example.com", "GET", "/api/users"))).toEqual([
+      "you@example.com",
+      "friend@example.com",
+      "other@example.com",
+    ]);
+  });
 });
 
 describe("activity and online state", () => {
+  it.each([
+    { name: "one second inside 10 minutes", agoMs: 10 * 60_000 - 1_000, online: true },
+    { name: "one second past 10 minutes", agoMs: 10 * 60_000 + 1_000, online: false },
+  ])("reports a member last active $name as online: $online", async ({ agoMs, online }) => {
+    await signIn("you@example.com");
+    await addMember("friend@example.com");
+    await inStation((sql) =>
+      sql.exec("UPDATE users SET last_active_at = ? WHERE email = ?", Date.now() - agoMs, "friend@example.com"),
+    );
+    const listed = (await api("you@example.com", "GET", "/api/users")).body as UsersResponse;
+    expect(listed.users.find((user) => user.username === "friend@example.com")?.online).toBe(online);
+  });
+
   it.each([
     { name: "never recorded", stored: null, expected: 100_000 },
     { name: "30 seconds old", stored: 70_000, expected: 70_000 },
