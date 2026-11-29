@@ -1,5 +1,6 @@
 import { checkMessage, codeToWords, glyphCount } from "../shared/code";
 import {
+  MSG_MAX_BYTES,
   PAGE_SIZE,
   type MessageDto,
   type MessageKind,
@@ -39,6 +40,7 @@ export type NewMessage = {
 // Stands in for "no before" so each list keeps a single query.
 const NO_UPPER_ID = Number.MAX_SAFE_INTEGER;
 const BOXES: ReadonlySet<string> = new Set(["inbox", "sent", "room"]);
+const encoder = new TextEncoder();
 
 const ONE_MESSAGE = `
   SELECT m.id, m.from_user, m.kind, m.code, m.text, m.device, m.created_at,
@@ -86,6 +88,8 @@ export function checkContent(code: unknown, text: unknown): ContentCheck {
   const typed = text === undefined || text === "" ? null : text;
   if (typeof code !== "string") return { ok: false, field: "code" };
   if (typed !== null && typeof typed !== "string") return { ok: false, field: "text" };
+  // The parser accepts any run of spacing, so without a byte cap a member could store text of any size.
+  if (typed !== null && encoder.encode(typed).length > MSG_MAX_BYTES) return { ok: false, field: "text" };
   const check = checkMessage(code, typed);
   return check.ok ? { ok: true, content: { code, text: typed } } : { ok: false, field: check.field };
 }

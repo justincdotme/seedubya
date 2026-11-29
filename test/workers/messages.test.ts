@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from "vitest";
-import type { MessageDto, SummaryListResponse, UserDto } from "../../src/shared/protocol";
+import { MSG_MAX_BYTES, type MessageDto, type SummaryListResponse, type UserDto } from "../../src/shared/protocol";
 import { listMessages, openMessage, storeMessage, unmask } from "../../src/station/messages";
 import { findUserById, type UserRow } from "../../src/station/users";
 import { addMember, api, inStation, inviteOnly, resetStation, signIn, type ApiReply } from "./helpers";
@@ -92,6 +92,19 @@ describe("sending", () => {
       body: { error: "invalid", field },
     });
     expect(await api("you@example.com", "GET", "/api/messages?box=sent")).toEqual(EMPTY_LIST);
+  });
+
+  it.each([
+    { name: "accepts typed text at", bytes: MSG_MAX_BYTES, status: 201 },
+    { name: "refuses typed text one byte over", bytes: MSG_MAX_BYTES + 1, status: 400 },
+  ])("$name the size cap, however much of it is spacing", async ({ bytes, status }) => {
+    const text = `HI${" ".repeat(bytes - "HI<SK>".length)}<SK>`;
+    expect(new TextEncoder().encode(text).length).toBe(bytes);
+    const reply = await sendTo("you@example.com", dad.id, { text });
+    expect(reply.status).toBe(status);
+    if (status === 400) expect(reply.body).toEqual({ error: "invalid", field: "text" });
+    const sent = (await api("you@example.com", "GET", "/api/messages?box=sent")).body as { messages: MessageDto[] };
+    expect(sent.messages.map((m) => m.text)).toEqual(status === 201 ? [text] : []);
   });
 
   it.each([
