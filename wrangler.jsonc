@@ -20,6 +20,6 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Station"] }],
   "secrets": {
     // wrangler dev loads only these keys from .env, so nothing else in that file reaches the Worker.
-    "required": ["APP_ORIGINS", "TEAM_DOMAIN", "POLICY_AUD", "ADMIN_EMAILS", "ONLINE_TIMEOUT_MINUTES"]
+    "required": ["APP_ORIGINS", "TEAM_DOMAIN", "POLICY_AUD", "ADMIN_EMAILS", "ONLINE_TIMEOUT_MINUTES", "ROOM_HISTORY_MAX"]
   }
 }

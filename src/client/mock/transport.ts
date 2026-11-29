@@ -18,6 +18,7 @@ const HOUR = 3_600_000;
 const DAY = 86_400_000;
 const ADMIN_EMAILS = ["you@example.com", "dad@example.com"];
 const ONLINE_TIMEOUT_MINUTES = 10;
+const ROOM_HISTORY_MAX = 200;
 const ME = 7;
 const SIM = 9;
 const SIM_CONN = "shack1";
@@ -210,7 +211,9 @@ async function request(method: string, path: string, body?: unknown): Promise<Ra
   let m: RegExpExecArray | null;
   touch(ME);
 
-  if (method === "GET" && p === "/api/me") return reply(200, { user: userJson(you), onlineTimeoutMinutes: ONLINE_TIMEOUT_MINUTES });
+  if (method === "GET" && p === "/api/me") {
+    return reply(200, { user: userJson(you), onlineTimeoutMinutes: ONLINE_TIMEOUT_MINUTES, roomHistoryMax: ROOM_HISTORY_MAX });
+  }
   if (method === "PUT" && p === "/api/me/callsign") {
     const callsign = normalizeCallsign(input["callsign"]);
     if (callsign === null) return fail(400, "invalid", { field: "callsign" });
@@ -247,7 +250,10 @@ async function request(method: string, path: string, body?: unknown): Promise<Ra
     const raw = url.searchParams.get("before");
     const before = raw !== null && /^\d+$/.test(raw) ? Number(raw) : null;
     const box = url.searchParams.get("box");
-    if (box === "inbox") return reply(200, page(messages.filter((x) => recFor(x.id, ME)), before, summaryJson));
+    if (box === "inbox") {
+      const unread = recipients.filter((r) => r.userId === ME && r.readAt === null).length;
+      return reply(200, { ...page(messages.filter((x) => recFor(x.id, ME)), before, summaryJson), unread });
+    }
     if (box === "sent") return reply(200, page(messages.filter((x) => x.fromUser === ME), before, messageJson));
     if (box === "room") {
       return reply(200, page(messages.filter((x) => x.kind === "room" && (x.fromUser === ME || recFor(x.id, ME))), before, messageJson));

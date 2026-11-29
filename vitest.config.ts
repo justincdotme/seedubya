@@ -29,6 +29,7 @@ export default defineConfig({
                 POLICY_AUD: "test-aud",
                 ADMIN_EMAILS: "you@example.com,dad@example.com",
                 ONLINE_TIMEOUT_MINUTES: "10",
+                ROOM_HISTORY_MAX: "200",
               },
             },
           }),

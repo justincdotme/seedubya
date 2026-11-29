@@ -13,6 +13,7 @@ import { addMember, api, inStation, inviteOnly, resetStation, signIn, type ApiRe
 const HI = ".... .. / ...-.-";
 const GM = "--. -- / ...-.-";
 const EMPTY_LIST = { status: 200, body: { messages: [], more: false } };
+const EMPTY_INBOX = { status: 200, body: { messages: [], more: false, unread: 0 } };
 
 let you: UserDto;
 let dad: UserDto;
@@ -171,9 +172,10 @@ describe("lists", () => {
           createdAt: sent.createdAt, length: 3, read: false, firstUnmaskedAt: null,
         }],
         more: false,
+        unread: 1,
       },
     });
-    expect(await api("friend@example.com", "GET", "/api/messages?box=inbox")).toEqual(EMPTY_LIST);
+    expect(await api("friend@example.com", "GET", "/api/messages?box=inbox")).toEqual(EMPTY_INBOX);
   });
 
   it("shows a sent message with its code, text and the recipient's state", async () => {
@@ -268,20 +270,64 @@ describe("lists", () => {
     );
   });
 
+  // The unread total costs one row per unread message, so the bound holds for a long inbox that is mostly read.
   it("reads a bounded number of rows for an inbox page, however long the inbox", async () => {
     const rowsRead = await inStation((sql) => {
       for (let n = 0; n < 500; n += 1) {
         storeMessage(sql, {
           from: you.id, kind: "direct", content: { code: HI, text: null }, device: null,
-          recipients: [{ userId: dad.id, read: false }],
+          recipients: [{ userId: dad.id, read: n % 50 !== 0 }],
         }, 1_000 + n);
       }
       return rowsReadBy(sql, (counting) => {
         const reply = listMessages(counting, requireRow(sql, dad.id), "inbox", null);
+        expect(reply.body as SummaryListResponse).toMatchObject({ messages: expect.any(Array), unread: 10 });
         expect((reply.body as SummaryListResponse).messages).toHaveLength(50);
       });
     });
     expect(rowsRead).toBeLessThan(200);
+  });
+
+  it("counts every unread inbox message on every page, not only those on the page", async () => {
+    await inStation((sql) => {
+      for (let n = 0; n < 130; n += 1) {
+        const mine = n % 5 !== 4;
+        storeMessage(sql, {
+          from: mine ? you.id : friend.id, kind: n % 3 === 0 ? "room" : "direct",
+          content: { code: HI, text: null }, device: null,
+          recipients: mine ? [{ userId: dad.id, read: n % 4 === 0 }] : [{ userId: you.id, read: false }],
+        }, 1_000 + n);
+      }
+    });
+    // 104 messages reach dad, 26 of them read, so 78 are unread and only some fall on the first page.
+    const first = (await api("dad@example.com", "GET", "/api/messages?box=inbox")).body as SummaryListResponse;
+    const before = first.messages[49]?.id;
+    const second = (await api("dad@example.com", "GET", `/api/messages?box=inbox&before=${before}`)).body as SummaryListResponse;
+    expect(first.messages.filter((m) => !m.read).length).toBeLessThan(78);
+    expect([first.unread, second.unread]).toEqual([78, 78]);
+    const opened = first.messages.find((m) => !m.read)?.id;
+    await api("dad@example.com", "POST", `/api/messages/${opened}/open`);
+    expect(((await api("dad@example.com", "GET", "/api/messages?box=inbox")).body as SummaryListResponse).unread).toBe(77);
+  });
+
+  it("reads one row per unread message for the unread total, and none for read ones", async () => {
+    const [allRead, sixtyUnread] = await inStation((sql) => {
+      for (let n = 0; n < 300; n += 1) {
+        storeMessage(sql, {
+          from: you.id, kind: "direct", content: { code: HI, text: null }, device: null,
+          recipients: [{ userId: dad.id, read: true }, { userId: friend.id, read: false }],
+        }, 1_000 + n);
+      }
+      const dadRow = requireRow(sql, dad.id);
+      const listInbox = (unread: number) => rowsReadBy(sql, (counting) => {
+        expect((listMessages(counting, dadRow, "inbox", null).body as SummaryListResponse).unread).toBe(unread);
+      });
+      const before = listInbox(0);
+      sql.exec("UPDATE message_recipients SET read_at = NULL WHERE user_id = ? AND message_id <= 60", dad.id);
+      return [before, listInbox(60)];
+    });
+    expect(allRead).toBeLessThan(200);
+    expect(sixtyUnread - allRead).toBeLessThanOrEqual(61);
   });
 
   it.each(["sent", "room"] as const)("pages the %s box from a mixed history by id, newest first", async (box) => {

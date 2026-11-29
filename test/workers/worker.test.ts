@@ -86,6 +86,13 @@ describe("authentication", () => {
     { name: "ADMIN_EMAILS", value: "" },
     { name: "ONLINE_TIMEOUT_MINUTES", value: "" },
     { name: "ONLINE_TIMEOUT_MINUTES", value: "ten" },
+    { name: "ROOM_HISTORY_MAX", value: undefined },
+    { name: "ROOM_HISTORY_MAX", value: "" },
+    { name: "ROOM_HISTORY_MAX", value: "two hundred" },
+    { name: "ROOM_HISTORY_MAX", value: "0" },
+    { name: "ROOM_HISTORY_MAX", value: "-200" },
+    { name: "ROOM_HISTORY_MAX", value: "200.5" },
+    { name: "ROOM_HISTORY_MAX", value: " 200" },
   ] as const)("refuses a valid token when $name is '$value'", async ({ name, value }) => {
     const f = fakes();
     const response = await dispatch("/", { token: await token() }, f, { [name]: value } as Partial<Env>);

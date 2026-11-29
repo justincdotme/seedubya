@@ -50,7 +50,11 @@ export class Station extends DurableObject<Env> implements StationApi {
     if (caller === null) return apiError(403, "not_member", { username: email });
     return {
       status: 200,
-      body: { user: users.toUserDto(caller.user, caller.view), onlineTimeoutMinutes: this.timeoutMinutes() },
+      body: {
+        user: users.toUserDto(caller.user, caller.view),
+        onlineTimeoutMinutes: this.timeoutMinutes(),
+        roomHistoryMax: Number(this.env.ROOM_HISTORY_MAX),
+      },
     };
   }
 

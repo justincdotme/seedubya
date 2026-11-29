@@ -20,10 +20,10 @@ export type MessageDto = {
   createdAt: number; code: string; text: string | null;
   myState: ReadState | null; recipientState: ReadState | null; recipients: SenderDto[] | null;
 };
-export type MeResponse = { user: UserDto; onlineTimeoutMinutes: number };
+export type MeResponse = { user: UserDto; onlineTimeoutMinutes: number; roomHistoryMax: number };
 export type UsersResponse = { users: UserDto[] };
 export type InviteResponse = { user: UserDto; inviteLink: string };
-export type SummaryListResponse = { messages: MessageSummaryDto[]; more: boolean };
+export type SummaryListResponse = { messages: MessageSummaryDto[]; more: boolean; unread: number };
 export type MessageListResponse = { messages: MessageDto[]; more: boolean };
 export type SendDirectBody = { to: number; code: string; text: string | null; device: string | null };
 

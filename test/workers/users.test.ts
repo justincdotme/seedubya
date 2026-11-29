@@ -27,6 +27,7 @@ describe("membership", () => {
           inRoom: 0,
         },
         onlineTimeoutMinutes: 10,
+        roomHistoryMax: 200,
       },
     });
   });

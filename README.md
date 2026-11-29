@@ -36,6 +36,7 @@ Local development keeps the real authentication path. A fake Access script stand
    POLICY_AUD=local-dev
    ADMIN_EMAILS=you@example.com,dad@example.com
    ONLINE_TIMEOUT_MINUTES=10
+   ROOM_HISTORY_MAX=200
    ```
 
    Do not create a `.dev.vars` file. When one exists, Wrangler ignores `.env`.
@@ -84,7 +85,7 @@ Access handles login. The app has no login code; it verifies the token Access at
 
 ## Deploying
 
-1. Create `.env.production` in the project root with the five variables from `.env.example` and the production values:
+1. Create `.env.production` in the project root with the six variables from `.env.example` and the production values:
 
    ```ini
    APP_ORIGINS=https://cw.example.com
@@ -92,6 +93,7 @@ Access handles login. The app has no login code; it verifies the token Access at
    POLICY_AUD=<aud-tag>
    ADMIN_EMAILS=you@example.com,dad@example.com
    ONLINE_TIMEOUT_MINUTES=10
+   ROOM_HISTORY_MAX=200
    ```
 
    `.env.production` is ignored by git and must never be committed. The first origin in `APP_ORIGINS` is the link the app puts in invites.
@@ -105,7 +107,7 @@ Access handles login. The app has no login code; it verifies the token Access at
    npx wrangler deploy --secrets-file .env.production
    ```
 
-   `--secrets-file` uploads the five values as secrets and adds them to any already set; secrets left out of the file are kept, not deleted. A variable of the same name in your shell's environment overrides the value in the file, so check that none of the five is exported in your shell. `wrangler.jsonc` lists the five under `secrets.required`, so the deploy fails if any of them is neither in the file nor already set on the Worker.
+   `--secrets-file` uploads the six values as secrets and adds them to any already set; secrets left out of the file are kept, not deleted. A variable of the same name in your shell's environment overrides the value in the file, so check that none of the six is exported in your shell. `wrangler.jsonc` lists the six under `secrets.required`, so the deploy fails if any of them is neither in the file nor already set on the Worker.
 
 3. After the first deploy, attach the custom domain in the Cloudflare dashboard: Workers & Pages, the `seedubya` Worker, Settings, Domains & Routes, add a custom domain, `cw.example.com`.
 

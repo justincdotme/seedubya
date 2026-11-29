@@ -82,6 +82,8 @@ const RECIPIENTS = `
   WHERE r.message_id = ?
   ORDER BY r.user_id`;
 
+const UNREAD_COUNT = "SELECT COUNT(*) AS unread FROM message_recipients WHERE user_id = ? AND read_at IS NULL";
+
 const OWN_STATE = "SELECT read_at, first_unmasked_at FROM message_recipients WHERE message_id = ? AND user_id = ?";
 
 export function checkContent(code: unknown, text: unknown): ContentCheck {
@@ -148,13 +150,15 @@ export function listMessages(sql: SqlStorage, caller: UserRow, box: string | nul
   const below = before ?? NO_UPPER_ID;
   const limit = PAGE_SIZE + 1;
   if (box === "inbox") {
-    return page(sql.exec<InboxRow>(INBOX_PAGE, caller.id, below, limit).toArray(), toSummaryDto);
+    const listed = page(sql.exec<InboxRow>(INBOX_PAGE, caller.id, below, limit).toArray(), toSummaryDto);
+    const { unread } = sql.exec<{ unread: number }>(UNREAD_COUNT, caller.id).one();
+    return { status: 200, body: { ...listed, unread } };
   }
   const rows =
     box === "sent"
       ? sql.exec<MessageRow>(SENT_PAGE, caller.id, below, limit).toArray()
       : sql.exec<MessageRow>(ROOM_PAGE, below, caller.id, caller.id, limit).toArray();
-  return page(rows, (row) => toMessageDto(sql, row, caller.id));
+  return { status: 200, body: page(rows, (row) => toMessageDto(sql, row, caller.id)) };
 }
 
 export function openMessage(sql: SqlStorage, caller: UserRow, id: number, now: number): ApiResult {
@@ -229,8 +233,8 @@ function glyphLength(code: string): number {
   return words === null ? 0 : glyphCount(words);
 }
 
-function page<R, D>(rows: R[], toDto: (row: R) => D): ApiResult {
-  return { status: 200, body: { messages: rows.slice(0, PAGE_SIZE).map(toDto), more: rows.length > PAGE_SIZE } };
+function page<R, D>(rows: R[], toDto: (row: R) => D): { messages: D[]; more: boolean } {
+  return { messages: rows.slice(0, PAGE_SIZE).map(toDto), more: rows.length > PAGE_SIZE };
 }
 
 export function storeRoomMessage(

@@ -9,12 +9,14 @@ describe("workers project", () => {
       POLICY_AUD: env.POLICY_AUD,
       ADMIN_EMAILS: env.ADMIN_EMAILS,
       ONLINE_TIMEOUT_MINUTES: env.ONLINE_TIMEOUT_MINUTES,
+      ROOM_HISTORY_MAX: env.ROOM_HISTORY_MAX,
     }).toEqual({
       APP_ORIGINS: "https://cw.example.com",
       TEAM_DOMAIN: "https://access.example.com",
       POLICY_AUD: "test-aud",
       ADMIN_EMAILS: "you@example.com,dad@example.com",
       ONLINE_TIMEOUT_MINUTES: "10",
+      ROOM_HISTORY_MAX: "200",
     });
     expect(env.STATION).toBeDefined();
   });

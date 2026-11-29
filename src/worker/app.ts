@@ -56,8 +56,11 @@ function station(env: Env): StationApi {
 function configured(env: Env): boolean {
   const required = [env.APP_ORIGINS, env.TEAM_DOMAIN, env.POLICY_AUD, env.ADMIN_EMAILS];
   const present = required.every((value) => typeof value === "string" && value.trim() !== "");
-  const minutes = env.ONLINE_TIMEOUT_MINUTES;
-  return present && URL.canParse(env.TEAM_DOMAIN) && typeof minutes === "string" && /^[1-9]\d{0,5}$/.test(minutes);
+  return present && URL.canParse(env.TEAM_DOMAIN) && isCount(env.ONLINE_TIMEOUT_MINUTES) && isCount(env.ROOM_HISTORY_MAX);
+}
+
+function isCount(value: unknown): boolean {
+  return typeof value === "string" && /^[1-9]\d{0,5}$/.test(value);
 }
 
 function refuse(status: number, error: ErrorCode): Response {

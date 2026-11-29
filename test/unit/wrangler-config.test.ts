@@ -6,7 +6,7 @@ const read = (config: string) => experimental_readRawConfig({ config }).rawConfi
 describe("wrangler.test.jsonc", () => {
   it("matches wrangler.jsonc apart from secrets", () => {
     const { secrets, ...deployed } = read("wrangler.jsonc");
-    expect(secrets?.required).toHaveLength(5);
+    expect(secrets?.required).toHaveLength(6);
     expect(read("wrangler.test.jsonc")).toEqual(deployed);
   });
 });

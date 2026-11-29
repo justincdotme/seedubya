@@ -85,6 +85,7 @@ const ME_OK: ApiResult<MeResponse> = {
       inRoom: 1,
     },
     onlineTimeoutMinutes: 10,
+    roomHistoryMax: 200,
   },
 };
 

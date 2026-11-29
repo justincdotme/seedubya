@@ -28,6 +28,8 @@ const STATEMENTS: readonly string[] = [
   "CREATE INDEX IF NOT EXISTS recipients_by_user ON message_recipients (user_id, message_id)",
   "CREATE INDEX IF NOT EXISTS messages_by_sender ON messages (from_user, id)",
   "CREATE INDEX IF NOT EXISTS messages_by_kind ON messages (kind, id)",
+  // Partial, so the unread total reads only unread rows however long the inbox grows.
+  "CREATE INDEX IF NOT EXISTS unread_by_user ON message_recipients (user_id) WHERE read_at IS NULL",
 ];
 
 export function createSchema(sql: SqlStorage): void {
