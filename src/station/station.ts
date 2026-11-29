@@ -1,8 +1,20 @@
 import { DurableObject } from "cloudflare:workers";
+import {
+  CLOSE_RATE,
+  CLOSE_REMOVED,
+  PING,
+  PONG,
+  parseClientFrame,
+  type MsgFrame,
+  type ServerFrame,
+  type SymFrame,
+} from "../shared/protocol";
+import { VERIFIED_EMAIL_HEADER } from "../worker/headers";
 import { parseOrigins } from "../worker/origin";
-import { apiError, type ApiResult } from "../worker/router";
-import { createSchema } from "./schema";
+import { apiError, json, type ApiResult } from "../worker/router";
 import * as messages from "./messages";
+import * as room from "./room";
+import { createSchema } from "./schema";
 import * as users from "./users";
 
 export interface StationApi {
@@ -22,6 +34,8 @@ type Caller = { user: users.UserRow; view: users.UserView };
 
 export class Station extends DurableObject<Env> implements StationApi {
   private readonly sql: SqlStorage;
+  private readonly rates = new WeakMap<WebSocket, room.RateWindow>();
+  private readonly shut = new WeakSet<WebSocket>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -29,6 +43,7 @@ export class Station extends DurableObject<Env> implements StationApi {
     void ctx.blockConcurrencyWhile(async () => {
       createSchema(this.sql);
     });
+    ctx.setWebSocketAutoResponse(new WebSocketRequestResponsePair(PING, PONG));
   }
 
   async me(email: string): Promise<ApiResult> {
@@ -57,7 +72,9 @@ export class Station extends DurableObject<Env> implements StationApi {
   }
 
   async removeUser(email: string, id: number): Promise<ApiResult> {
-    return this.asMember(email, ({ user, view }) => users.removeUser(this.sql, user, id, view));
+    const result = this.asMember(email, ({ user, view }) => users.removeUser(this.sql, user, id, view));
+    if (result.status === 200) this.closeMember(id);
+    return result;
   }
 
   async listMessages(email: string, box: string | null, before: number | null): Promise<ApiResult> {
@@ -76,6 +93,132 @@ export class Station extends DurableObject<Env> implements StationApi {
 
   async unmask(email: string, id: number): Promise<ApiResult> {
     return this.asMember(email, ({ user, view }) => messages.unmask(this.sql, user, id, view.now));
+  }
+
+  async fetch(request: Request): Promise<Response> {
+    if (request.headers.get("Upgrade")?.toLowerCase() !== "websocket") return new Response(null, { status: 426 });
+    const email = request.headers.get(VERIFIED_EMAIL_HEADER);
+    const caller = email === null ? null : this.caller(email);
+    if (caller === null) return json(apiError(403, "not_member"));
+    const present = this.openSockets();
+    const attachments = present.map(room.readAttachment);
+    if (!room.admits(attachments, caller.user.id)) return json(apiError(503, "room_full"));
+    const { 0: client, 1: server } = new WebSocketPair();
+    this.ctx.acceptWebSocket(server);
+    const joined: room.Attachment = {
+      userId: caller.user.id,
+      device: room.deviceFromUrl(new URL(request.url)),
+      conn: room.newConnId(new Set(attachments.map((attachment) => attachment.conn))),
+    };
+    server.serializeAttachment(joined);
+    const entries = room.roomEntries([...attachments, joined]);
+    send(server, { t: "hello", you: joined.userId, self: joined.conn, room: entries });
+    for (const ws of [...present, server]) send(ws, { t: "room", room: entries });
+    return new Response(null, { status: 101, webSocket: client });
+  }
+
+  async webSocketMessage(ws: WebSocket, message: string | ArrayBuffer): Promise<void> {
+    // Frames can still arrive after the Station closed this socket for the rate limit or a removal.
+    // A socket the client is closing still counts, because the client sent these frames before its close.
+    if (this.shut.has(ws)) return;
+    const now = Date.now();
+    const counted = room.countFrame(this.rates.get(ws), now);
+    this.rates.set(ws, counted.window);
+    if (counted.exceeded) {
+      this.closeSocket(ws, CLOSE_RATE, "too many frames");
+      return;
+    }
+    const frame = typeof message === "string" ? parseClientFrame(message) : null;
+    if (frame === null) return;
+    const from = room.readAttachment(ws);
+    const sender = users.findUserById(this.sql, from.userId);
+    if (sender === null || sender.status !== "active") {
+      this.closeSocket(ws, CLOSE_REMOVED, "removed");
+      return;
+    }
+    users.touchActivity(this.sql, sender, now);
+    if (frame.t === "sym") this.relaySym(ws, from, frame);
+    else this.saveRoomMessage(ws, from, sender, frame, now);
+  }
+
+  async webSocketClose(ws: WebSocket, code: number, reason: string): Promise<void> {
+    answerClose(ws, code, reason);
+    this.forget(ws);
+  }
+
+  async webSocketError(ws: WebSocket): Promise<void> {
+    this.forget(ws);
+  }
+
+  private relaySym(ws: WebSocket, from: room.Attachment, frame: SymFrame): void {
+    const relayed: ServerFrame = { t: "sym", c: from.conn, from: from.userId, d: from.device, tx: frame.tx, s: frame.s };
+    for (const other of this.openSockets()) {
+      if (other !== ws) send(other, relayed);
+    }
+  }
+
+  private saveRoomMessage(
+    ws: WebSocket,
+    from: room.Attachment,
+    sender: users.UserRow,
+    frame: MsgFrame,
+    now: number,
+  ): void {
+    const check = messages.checkContent(frame.code, frame.text);
+    if (!check.ok) {
+      send(ws, { t: "err", tx: frame.tx, error: "invalid", field: check.field });
+      return;
+    }
+    const sockets = this.openSockets();
+    const present = new Set(sockets.map((socket) => room.readAttachment(socket).userId));
+    const device = from.device === "" ? null : from.device;
+    const id = this.ctx.storage.transactionSync(() =>
+      messages.storeRoomMessage(this.sql, sender, check.content, device, present, now),
+    );
+    const relayed: ServerFrame = {
+      t: "msg",
+      c: from.conn,
+      from: from.userId,
+      d: from.device,
+      tx: frame.tx,
+      id,
+      code: check.content.code,
+      text: check.content.text,
+      at: now,
+    };
+    for (const socket of sockets) send(socket, relayed);
+  }
+
+  private closeSocket(ws: WebSocket, code: number, reason: string): void {
+    this.shutSocket(ws, code, reason);
+    this.forget(ws);
+  }
+
+  private shutSocket(ws: WebSocket, code: number, reason: string): void {
+    this.shut.add(ws);
+    if (ws.readyState === WebSocket.OPEN) ws.close(code, reason);
+  }
+
+  private closeMember(userId: number): void {
+    const sockets = this.openSockets();
+    const leaving = sockets.filter((ws) => room.readAttachment(ws).userId === userId);
+    if (leaving.length === 0) return;
+    for (const ws of leaving) this.shutSocket(ws, CLOSE_REMOVED, "removed");
+    this.broadcastRoom(sockets.filter((ws) => !leaving.includes(ws)));
+  }
+
+  private forget(ws: WebSocket): void {
+    this.rates.delete(ws);
+    this.broadcastRoom(this.openSockets().filter((socket) => socket !== ws));
+  }
+
+  private broadcastRoom(sockets: WebSocket[]): void {
+    const entries = room.roomEntries(sockets.map(room.readAttachment));
+    for (const socket of sockets) send(socket, { t: "room", room: entries });
+  }
+
+  private openSockets(): WebSocket[] {
+    return this.ctx.getWebSockets().filter((ws) => ws.readyState === WebSocket.OPEN);
   }
 
   private asMember(email: string, work: (caller: Caller) => ApiResult): ApiResult {
@@ -103,6 +246,25 @@ export class Station extends DurableObject<Env> implements StationApi {
   }
 
   private roomCounts(): ReadonlyMap<number, number> {
-    return new Map();
+    return room.roomCounts(this.openSockets().map(room.readAttachment));
+  }
+}
+
+// The runtime does not answer a close the client starts, so the client would wait for a reply that never comes.
+function answerClose(ws: WebSocket, code: number, reason: string): void {
+  if (ws.readyState !== WebSocket.CLOSING) return;
+  try {
+    ws.close(code, reason);
+  } catch {
+    // close() refuses reserved codes such as 1005, which only means the client sent no code.
+    ws.close();
+  }
+}
+
+function send(ws: WebSocket, frame: ServerFrame): void {
+  try {
+    ws.send(JSON.stringify(frame));
+  } catch {
+    // A socket can drop between listing and sending; its close handler updates the room.
   }
 }

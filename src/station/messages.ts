@@ -228,3 +228,27 @@ function glyphLength(code: string): number {
 function page<R, D>(rows: R[], toDto: (row: R) => D): ApiResult {
   return { status: 200, body: { messages: rows.slice(0, PAGE_SIZE).map(toDto), more: rows.length > PAGE_SIZE } };
 }
+
+export function storeRoomMessage(
+  sql: SqlStorage,
+  sender: UserRow,
+  content: Content,
+  device: string | null,
+  present: ReadonlySet<number>,
+  now: number,
+): number {
+  const others = sql
+    .exec<{ id: number }>("SELECT id FROM users WHERE status = 'active' AND id != ? ORDER BY id", sender.id)
+    .toArray();
+  return storeMessage(
+    sql,
+    {
+      from: sender.id,
+      kind: "room",
+      content,
+      device,
+      recipients: others.map(({ id }) => ({ userId: id, read: present.has(id) })),
+    },
+    now,
+  );
+}

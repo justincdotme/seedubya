@@ -5,6 +5,7 @@ import { createWorker } from "../../src/worker/app";
 import type { ApiResult } from "../../src/worker/router";
 import { runInDurableObject } from "cloudflare:test";
 import type { InviteResponse, MeResponse, UserDto } from "../../src/shared/protocol";
+import { parseServerFrame, type ServerFrame } from "../../src/shared/protocol";
 
 export const ORIGIN = "https://cw.example.com";
 export const ISSUER = "https://access.example.com";
@@ -173,4 +174,134 @@ export async function resetStation(): Promise<void> {
     sql.exec("DELETE FROM messages");
     sql.exec("DELETE FROM users");
   });
+}
+
+type FrameType = ServerFrame["t"];
+type FrameOf<K extends FrameType> = Extract<ServerFrame, { t: K }>;
+
+const WAIT_MS = 2000;
+const QUIET_MS = 300;
+
+function deadline(ms: number): { expired: Promise<void>; passed: () => boolean; cancel: () => void } {
+  let passed = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  const expired = new Promise<void>((resolve) => {
+    timer = setTimeout(() => {
+      passed = true;
+      resolve();
+    }, ms);
+  });
+  return { expired, passed: () => passed, cancel: () => clearTimeout(timer) };
+}
+
+export class TestSocket {
+  private readonly inbox: string[] = [];
+  private notify: (() => void) | null = null;
+  private closeCode: number | null = null;
+
+  constructor(readonly ws: WebSocket) {
+    ws.addEventListener("message", (event) => {
+      this.inbox.push(typeof event.data === "string" ? event.data : "<binary>");
+      this.wake();
+    });
+    ws.addEventListener("close", (event) => {
+      this.closeCode = event.code;
+      this.wake();
+    });
+    ws.accept();
+  }
+
+  sendJson(frame: unknown): void {
+    this.ws.send(JSON.stringify(frame));
+  }
+
+  frame<K extends FrameType>(
+    type: K,
+    match: (frame: FrameOf<K>) => boolean = () => true,
+    timeoutMs = WAIT_MS,
+  ): Promise<FrameOf<K>> {
+    return this.take((raw) => {
+      const frame = parseServerFrame(raw);
+      if (frame === null || frame.t !== type) return null;
+      const typed = frame as FrameOf<K>;
+      return match(typed) ? typed : null;
+    }, timeoutMs);
+  }
+
+  text(expected: string, timeoutMs = WAIT_MS): Promise<string> {
+    return this.take((raw) => (raw === expected ? raw : null), timeoutMs);
+  }
+
+  async none(types: readonly FrameType[], timeoutMs = QUIET_MS): Promise<boolean> {
+    try {
+      await this.take((raw) => {
+        const frame = parseServerFrame(raw);
+        return frame !== null && types.includes(frame.t) ? frame : null;
+      }, timeoutMs);
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  async closed(timeoutMs = WAIT_MS): Promise<number> {
+    const timer = deadline(timeoutMs);
+    try {
+      while (this.closeCode === null) {
+        await Promise.race([new Promise<void>((resolve) => (this.notify = resolve)), timer.expired]);
+        if (this.closeCode === null && timer.passed()) throw new Error("the socket did not close");
+      }
+      return this.closeCode;
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  async close(): Promise<void> {
+    if (this.closeCode !== null) return;
+    this.ws.close(1000, "done");
+    await this.closed();
+  }
+
+  private async take<T>(pick: (raw: string) => T | null, timeoutMs: number): Promise<T> {
+    const timer = deadline(timeoutMs);
+    try {
+      for (;;) {
+        for (let raw = this.inbox.shift(); raw !== undefined; raw = this.inbox.shift()) {
+          const picked = pick(raw);
+          if (picked !== null) return picked;
+        }
+        if (timer.passed()) throw new Error(`no matching frame within ${timeoutMs} ms`);
+        await Promise.race([new Promise<void>((resolve) => (this.notify = resolve)), timer.expired]);
+      }
+    } finally {
+      timer.cancel();
+    }
+  }
+
+  private wake(): void {
+    const notify = this.notify;
+    this.notify = null;
+    notify?.();
+  }
+}
+
+export async function upgrade(email: string, device?: string): Promise<Response> {
+  const path = device === undefined ? "/ws" : `/ws?device=${encodeURIComponent(device)}`;
+  return send(buildRequest(path, { upgrade: true, token: await token({ email }) }));
+}
+
+const opened: TestSocket[] = [];
+
+export async function join(email: string, device?: string): Promise<TestSocket> {
+  const response = await upgrade(email, device);
+  if (response.webSocket === null) throw new Error(`the upgrade for ${email} answered ${response.status}`);
+  const socket = new TestSocket(response.webSocket);
+  opened.push(socket);
+  return socket;
+}
+
+// Open sockets would count toward the next test's room, so every test closes what it opened.
+export async function closeAll(): Promise<void> {
+  await Promise.all(opened.splice(0).map((socket) => socket.close()));
 }
