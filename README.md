@@ -137,6 +137,8 @@ No package version is installed until it has been published for at least 72 hour
 
 `.npmrc` also sets `strict-allow-scripts=true`, so every package with an install script must be listed in `allowScripts` in `package.json`, as allowed or denied, or the install fails. The list denies all three that have one: `esbuild`, `workerd` and `fsevents` (macOS only, but npm checks the whole lockfile). None of them needs its script: esbuild and workerd get their binaries from separate platform packages, and fsevents ships a prebuilt one.
 
+Wrangler pulls in `node-domexception` through `cloudflare` and `formdata-node`, and that package is deprecated in favor of the platform's own `DOMException`. An `overrides` entry in `package.json` swaps it for the stub in `vendor/node-domexception/`, which exports `globalThis.DOMException`. npm resolves a `file:` override against the package that depends on it, so the stub is also a root dev dependency and the override points at it with `$node-domexception`.
+
 Tools run with `npx` from outside this project, such as `npx serve`, do not see the project's `.npmrc`. To apply the same cooldown everywhere, set it for your user:
 
 ```bash

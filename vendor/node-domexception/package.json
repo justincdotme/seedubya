@@ -1,0 +1,11 @@
+{
+  "name": "node-domexception",
+  "version": "1.0.0",
+  "description": "Stands in for the deprecated node-domexception package by exporting the platform's own DOMException",
+  "private": true,
+  "license": "MIT",
+  "main": "index.js",
+  "engines": {
+    "node": ">=17.0.0"
+  }
+}
