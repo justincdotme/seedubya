@@ -7,7 +7,7 @@ import { mountLive } from "./views/live";
 import { mountMessages } from "./views/messages";
 import { openCalibration, openHelp, openSettings } from "./views/sheets";
 
-export type App = { boot(): Promise<void>; expired(): void };
+export type App = { boot(): Promise<void>; expired(): void; notMember(username: string | null): void };
 
 const STATE_ROUTES = new Set<RouteName>(["welcome", "not-invited", "session-expired"]);
 
@@ -37,6 +37,7 @@ export function createApp(ctx: AppContext): App {
   let baseHash = "#/inbox";
   let booted = false;
   let expiredShown = false;
+  let notInvitedShown = false;
 
   const setCurrent = (el: HTMLElement, on: boolean): void => {
     if (on) el.setAttribute("aria-current", "page");
@@ -101,10 +102,14 @@ export function createApp(ctx: AppContext): App {
   }
 
   function showNotInvited(username: string | null): void {
+    if (notInvitedShown) return;
+    notInvitedShown = true;
+    // The page is final until reload, so no later hash change may mount a view that calls the API again.
+    window.removeEventListener("hashchange", onRoute);
     history.replaceState(null, "", "#/not-invited");
     els.app.classList.add("is-blocked");
     fullState("NOT INVITED", [
-      `You are signed in as ${username ?? "an unknown address"}.`,
+      `You are signed in as ${username ?? ctx.store.state.me?.username ?? "an unknown address"}.`,
       "This station only admits invited members. Ask a member to invite this address, then reload.",
     ]);
   }
@@ -165,6 +170,8 @@ export function createApp(ctx: AppContext): App {
     });
     refreshChrome();
     onRoute();
+    // The messages view loads the inbox itself; the live view does not, and the unread count in the title needs it.
+    if (viewKind === "live") void ctx.store.loadInbox();
   }
 
   function welcome(): void {
@@ -193,6 +200,7 @@ export function createApp(ctx: AppContext): App {
 
   return {
     expired: showExpired,
+    notMember: showNotInvited,
     async boot() {
       document.addEventListener("pointerdown", unlock, { capture: true });
       document.addEventListener("keydown", unlock, { capture: true });
@@ -212,7 +220,6 @@ export function createApp(ctx: AppContext): App {
         else fullState("CANNOT REACH THE STATION", ["Check your connection and try again."], reloadButton("RETRY", "btn btn--dark"));
         return;
       }
-      void Promise.all([ctx.store.loadUsers(), ctx.store.loadInbox()]);
       if (me.body.user.callsign === null) welcome();
       else start();
     },

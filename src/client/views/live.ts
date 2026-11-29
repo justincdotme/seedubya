@@ -623,7 +623,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   window.addEventListener("offline", onOnline);
 
   renderConn();
-  const offExpired = openUnlessExpired(ctx.onExpired, socket, () => onStatus({ state: "stopped", reason: "expired" }));
+  const offExpired = openUnlessExpired(ctx.onExpired, socket, (why) => onStatus({ state: "stopped", reason: why }));
   void store.loadUsers().then(repaintUsers);
   void loadScrollback();
 

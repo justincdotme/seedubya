@@ -201,16 +201,17 @@ describe("stalePlayers", () => {
 
 describe("openUnlessExpired", () => {
   it.each([
-    { name: "a session that expired before mounting never connects", expireAt: "before", want: ["close", "stopped"] },
-    { name: "expiry while in the room closes the socket", expireAt: "inside", want: ["open", "close", "stopped"] },
-    { name: "expiry after leaving the room changes nothing", expireAt: "after", want: ["open"] },
-  ] as const)("$name", ({ expireAt, want }) => {
+    { name: "a session that expired before mounting never connects", expireAt: "before", end: "expired", want: ["close", "stopped expired"] },
+    { name: "expiry while in the room closes the socket", expireAt: "inside", end: "expired", want: ["open", "close", "stopped expired"] },
+    { name: "a lost membership while in the room closes the socket", expireAt: "inside", end: "not_member", want: ["open", "close", "stopped not_member"] },
+    { name: "expiry after leaving the room changes nothing", expireAt: "after", end: "expired", want: ["open"] },
+  ] as const)("$name", ({ expireAt, end, want }) => {
     const expiry = createExpiry();
     const calls: string[] = [];
-    if (expireAt === "before") expiry.expire();
-    const off = openUnlessExpired(expiry.onExpired, { open: () => calls.push("open"), close: () => calls.push("close") }, () => calls.push("stopped"));
+    if (expireAt === "before") expiry.expire(end);
+    const off = openUnlessExpired(expiry.onExpired, { open: () => calls.push("open"), close: () => calls.push("close") }, (why) => calls.push(`stopped ${why}`));
     if (expireAt === "after") off();
-    expiry.expire();
+    expiry.expire(end);
     expect(calls).toEqual(want);
   });
 });

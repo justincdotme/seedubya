@@ -1,5 +1,6 @@
 import { codeToWords } from "../../shared/code";
 import type { RoomEntry, UserDto } from "../../shared/protocol";
+import type { SessionEnd } from "../expiry";
 import type { ConnStatus, StopReason } from "../live/socket";
 
 // A preview-on transmission arrives whole; it is fed to the sender's player as if it had been streamed.
@@ -174,12 +175,16 @@ export function createUnmaskLedger(): UnmaskLedger {
 export type RoomLink = { open(): void; close(): void };
 
 // Subscribing before opening means an expiry already reported keeps the room from ever connecting (spec 7, 19).
-export function openUnlessExpired(onExpired: (listener: () => void) => () => void, room: RoomLink, stopped: () => void): () => void {
+export function openUnlessExpired(
+  onExpired: (listener: (why: SessionEnd) => void) => () => void,
+  room: RoomLink,
+  stopped: (why: SessionEnd) => void,
+): () => void {
   let expired = false;
-  const off = onExpired(() => {
+  const off = onExpired((why) => {
     expired = true;
     room.close();
-    stopped();
+    stopped(why);
   });
   if (!expired) room.open();
   return off;

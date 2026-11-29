@@ -62,20 +62,31 @@ function listPath(box: "inbox" | "sent" | "room", before?: number): string {
   return `/api/messages?box=${box}${before === undefined ? "" : `&before=${before}`}`;
 }
 
-export function createApi(transport: Transport, hooks: { onExpired(): void; onContact(): void }): Api {
-  let expired = false;
+export function createApi(
+  transport: Transport,
+  hooks: { onExpired(): void; onNotMember(username: string | null): void; onContact(): void },
+): Api {
+  let ended: "expired" | "not_member" | null = null;
 
   async function call<T>(method: string, path: string, body?: unknown, emptyBody = false): Promise<ApiResult<T>> {
-    if (expired) return { ok: false, status: 0, error: "expired" };
+    if (ended !== null) return { ok: false, status: 0, error: ended };
     const raw = await transport.request(method, path, body);
     if ("failed" in raw) return { ok: false, status: 0, error: "network" };
     const failure = errorBody(raw.body);
     if (raw.status === 401 || (raw.status === 403 && failure?.error === "unauthenticated")) {
-      if (!expired) {
-        expired = true;
+      if (ended === null) {
+        ended = "expired";
         hooks.onExpired();
       }
       return { ok: false, status: raw.status, error: "expired" };
+    }
+    // Only /api/me names the address, so a refusal from any other route reports no username.
+    if (raw.status === 403 && failure?.error === "not_member") {
+      if (ended === null) {
+        ended = "not_member";
+        hooks.onNotMember(failure.username ?? null);
+      }
+      return { ok: false, status: raw.status, ...failure };
     }
     if (raw.status >= 200 && raw.status < 300 && (emptyBody || raw.body !== null)) {
       hooks.onContact();

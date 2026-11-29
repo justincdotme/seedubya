@@ -17,6 +17,18 @@ describe("createExpiry", () => {
     expect(expiry.expired()).toBe(true);
   });
 
+  it.each([
+    { name: "an expiry by default", end: undefined, want: "expired" },
+    { name: "a lost membership", end: "not_member", want: "not_member" },
+  ] as const)("tells early and late listeners the session ended with $name", ({ end, want }) => {
+    const expiry = createExpiry();
+    const heard: string[] = [];
+    expiry.onExpired((why) => heard.push(why));
+    expiry.expire(end);
+    expiry.onExpired((why) => heard.push(why));
+    expect(heard).toEqual([want, want]);
+  });
+
   it("a listener removed before expiry is not called", () => {
     const expiry = createExpiry();
     let calls = 0;

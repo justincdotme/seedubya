@@ -1,4 +1,5 @@
 import type { Audio } from "./audio/context";
+import type { SessionEnd } from "./expiry";
 import type { AutoAdjust } from "./keying/adjust";
 import type { Activity } from "./net/activity";
 import type { Api } from "./net/api";
@@ -33,9 +34,9 @@ export type AppContext = {
   backoffRandom(): number;
   previewLock: PreviewLock;
   expired(): boolean;
-  // The room socket cannot see an expiry that an API call reported, so it closes itself from here (spec 7).
+  // The room socket cannot see an expiry or lost membership that an API call reported, so it closes itself from here (spec 7).
   // A listener added after expiry runs at once, so a view mounted under the banner never connects.
-  onExpired(listener: () => void): () => void;
+  onExpired(listener: (why: SessionEnd) => void): () => void;
 };
 
 export type View = { update(route: Route): void; destroy(): void };

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { createRoomSocket, type ConnStatus, type StopReason } from "../../../src/client/live/socket";
-import type { Api, ApiResult } from "../../../src/client/net/api";
+import { createApi, type Api, type ApiResult } from "../../../src/client/net/api";
 import type { SocketLike, Transport } from "../../../src/client/net/transport";
 import type { MeResponse, ServerFrame } from "../../../src/shared/protocol";
 
@@ -88,7 +88,7 @@ const ME_OK: ApiResult<MeResponse> = {
   },
 };
 
-function setup(options: { device?: string; me?: ApiResult<MeResponse> } = {}) {
+function setup(options: { device?: string; me?: ApiResult<MeResponse>; api?: Api } = {}) {
   const clock = fakeClock();
   const sockets: FakeSocket[] = [];
   const statuses: ConnStatus[] = [];
@@ -105,7 +105,7 @@ function setup(options: { device?: string; me?: ApiResult<MeResponse> } = {}) {
   };
   const room = createRoomSocket({
     transport,
-    api: { me } as unknown as Api,
+    api: options.api ?? ({ me } as unknown as Api),
     device: () => options.device ?? "",
     random: () => 0.5,
     now: clock.now,
@@ -267,6 +267,24 @@ describe("createRoomSocket", () => {
     h.room.reconnect();
     expect(h.sockets).toHaveLength(5);
     expect(h.statuses).toHaveLength(seen);
+  });
+
+  it("lets a not_member probe answer end the session through the API layer", async () => {
+    const hooks = { onExpired: vi.fn(), onNotMember: vi.fn(), onContact: vi.fn() };
+    const refusing: Transport = {
+      request: async () => ({ status: 403, body: { error: "not_member" } }),
+      connect: () => {
+        throw new Error("not used");
+      },
+    };
+    const h = setup({ api: createApi(refusing, hooks) });
+    h.room.open();
+    h.failTimes(4);
+    h.last().drop();
+    await settle();
+    expect(h.status()).toEqual({ state: "stopped", reason: "not_member" });
+    expect(hooks.onNotMember).toHaveBeenCalledTimes(1);
+    expect(hooks.onExpired).not.toHaveBeenCalled();
   });
 
   it("ignores a probe that answers after the room was left", async () => {

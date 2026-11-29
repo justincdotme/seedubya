@@ -27,6 +27,10 @@ const api = createApi(transport, {
     app?.expired();
     expiry.expire();
   },
+  onNotMember: (username) => {
+    app?.notMember(username);
+    expiry.expire("not_member");
+  },
   onContact: () => activity?.contact(),
 });
 const store = createStore(api);

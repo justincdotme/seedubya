@@ -1,22 +1,27 @@
-// The API reports expiry once, so a view that subscribes later must still learn of it (spec 7, 19).
-export type Expiry = { expire(): void; expired(): boolean; onExpired(listener: () => void): () => void };
+// The API reports the end of a session once, so a view that subscribes later must still learn of it.
+export type SessionEnd = "expired" | "not_member";
+export type Expiry = {
+  expire(why?: SessionEnd): void;
+  expired(): boolean;
+  onExpired(listener: (why: SessionEnd) => void): () => void;
+};
 
 export function createExpiry(): Expiry {
-  let done = false;
-  const listeners = new Set<() => void>();
+  let ended: SessionEnd | null = null;
+  const listeners = new Set<(why: SessionEnd) => void>();
   return {
-    expire() {
-      if (done) return;
-      done = true;
+    expire(why = "expired") {
+      if (ended !== null) return;
+      ended = why;
       const pending = [...listeners];
       listeners.clear();
-      for (const listener of pending) listener();
+      for (const listener of pending) listener(why);
     },
-    expired: () => done,
+    expired: () => ended !== null,
     // A late listener runs synchronously, before the caller can open a socket after subscribing.
     onExpired(listener) {
-      if (done) {
-        listener();
+      if (ended !== null) {
+        listener(ended);
         return () => {};
       }
       listeners.add(listener);

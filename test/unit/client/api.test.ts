@@ -16,7 +16,7 @@ function setup(reply: RawResponse | (() => RawResponse) = { status: 200, body: {
       throw new Error("not used");
     },
   };
-  const hooks = { onExpired: vi.fn(), onContact: vi.fn() };
+  const hooks = { onExpired: vi.fn(), onNotMember: vi.fn(), onContact: vi.fn() };
   return { api: createApi(transport, hooks), calls, hooks };
 }
 
@@ -75,11 +75,6 @@ describe("createApi", () => {
     ["a server error with no readable body", { status: 500, body: null }, { ok: false, status: 500, error: "network" }],
     ["an unknown error code", { status: 400, body: { error: "weird" } }, { ok: false, status: 400, error: "network" }],
     ["a conflict with its field", { status: 409, body: { error: "conflict", field: "callsign" } }, { ok: false, status: 409, error: "conflict", field: "callsign" }],
-    [
-      "not a member with the username",
-      { status: 403, body: { error: "not_member", username: "stranger@example.com" } },
-      { ok: false, status: 403, error: "not_member", username: "stranger@example.com" },
-    ],
   ])("reports %s as a value without recording contact", async (_name, reply, expected) => {
     const { api, hooks } = setup(reply);
     expect(await api.setCallsign("N0CALL")).toEqual(expected);
@@ -101,11 +96,37 @@ describe("createApi", () => {
     expect(hooks.onExpired).toHaveBeenCalledTimes(1);
   });
 
+  it.each<[string, Record<string, string>, string | null]>([
+    ["with the username /api/me reports", { error: "not_member", username: "stranger@example.com" }, "stranger@example.com"],
+    ["from a route that sends no username", { error: "not_member" }, null],
+  ])("treats a 403 not_member %s as the end of membership and sends nothing after it", async (_name, body, username) => {
+    const { api, calls, hooks } = setup({ status: 403, body });
+    const [first, second] = await Promise.all([api.me(), api.users()]);
+    expect(first).toEqual({ ok: false, status: 403, ...body });
+    expect(second).toEqual({ ok: false, status: 403, ...body });
+    expect(hooks.onNotMember).toHaveBeenCalledTimes(1);
+    expect(hooks.onNotMember).toHaveBeenCalledWith(username);
+    expect(await api.inbox()).toEqual({ ok: false, status: 0, error: "not_member" });
+    expect(calls).toHaveLength(2);
+    expect(hooks.onNotMember).toHaveBeenCalledTimes(1);
+    expect(hooks.onExpired).not.toHaveBeenCalled();
+  });
+
+  it("reports only the first of an expiry and a not_member that answer together", async () => {
+    const replies: RawResponse[] = [{ status: 401, body: null }, { status: 403, body: { error: "not_member" } }];
+    const { api, hooks } = setup(() => replies.shift() ?? { failed: true });
+    await Promise.all([api.me(), api.users()]);
+    expect(hooks.onExpired).toHaveBeenCalledTimes(1);
+    expect(hooks.onNotMember).not.toHaveBeenCalled();
+    expect(await api.inbox()).toEqual({ ok: false, status: 0, error: "expired" });
+  });
+
   it("keeps sending after a 403 that is not about the session", async () => {
     const { api, calls, hooks } = setup({ status: 403, body: { error: "forbidden" } });
     await api.invite("friend@example.com");
     await api.invite("friend@example.com");
     expect(calls).toHaveLength(2);
     expect(hooks.onExpired).not.toHaveBeenCalled();
+    expect(hooks.onNotMember).not.toHaveBeenCalled();
   });
 });
