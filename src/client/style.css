@@ -1,5 +1,10 @@
 /* seedubya styles. Tokens first, then components, then views and breakpoints.
    Breakpoints: phone < 700px, tablet 700-1099px, desktop >= 1100px. */
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/BarlowCondensed-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 600; font-display: swap; src: url("./fonts/BarlowCondensed-SemiBold.woff2") format("woff2"); }
+@font-face { font-family: "Barlow Condensed"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/BarlowCondensed-Bold.woff2") format("woff2"); }
+@font-face { font-family: "Courier Prime"; font-style: normal; font-weight: 400; font-display: swap; src: url("./fonts/CourierPrime-Regular.woff2") format("woff2"); }
+@font-face { font-family: "Courier Prime"; font-style: normal; font-weight: 700; font-display: swap; src: url("./fonts/CourierPrime-Bold.woff2") format("woff2"); }
 :root {
   --olive: #4a4f3b; --olive-raised: #5d624c; --olive-hi: #62664f; --olive-lo: #474b39; --olive-line: #5c614b; --olive-shadow: #2f3226;
   --charcoal: #2a2c27; --charcoal-raised: #3a3c35; --housing-hi: #30322c; --housing-lo: #262823; --well: #171815; --black: #0e0f0d;

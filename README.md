@@ -178,7 +178,7 @@ It refuses an output folder inside the repository unless you pass `--allow-repo`
 
 ## Fonts
 
-The client loads nothing from other origins, and the page's content policy (`default-src 'self'`) blocks any attempt. The design uses **Barlow Condensed** as its label font and **Courier Prime** as its typewriter font, both under the SIL Open Font License 1.1. The font files and their license files are still to be added to `src/client/fonts/`. Until they are, the browser falls back to the system fonts listed in `src/client/style.css`.
+The client loads nothing from other origins, and the page's content policy (`default-src 'self'`) blocks any attempt. The design uses **Barlow Condensed** as its label font and **Courier Prime** as its typewriter font, both under the SIL Open Font License 1.1. The `woff2` files in `src/client/fonts/` are the Latin subsets copied from the Fontsource packages `@fontsource/barlow-condensed` 5.3.0 and `@fontsource/courier-prime` 5.3.0, which are not project dependencies. Each family's license sits beside its files as `OFL-BarlowCondensed.txt` and `OFL-CourierPrime.txt`. Vite bundles the fonts, and the app serves them from its own origin.
 
 ## License
 
