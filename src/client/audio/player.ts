@@ -1,7 +1,7 @@
 import type { Words } from "../../shared/morse";
 import { buildTimeline, type Speeds } from "../../shared/timing";
 import { createVoice, playTone, type Audio, type Voice } from "./context";
-import { LEAD, RAMP, shiftTimeline } from "./schedule";
+import { LEAD, RAMP, tonesFrom } from "./schedule";
 
 export type Playback = { stop(): void };
 
@@ -15,9 +15,9 @@ export function playWords(
   active?.stop();
   const timeline = buildTimeline(words, opts.speeds);
   let startAt = audio.now() + LEAD;
-  let elapsed = 0;
+  let elapsed = -LEAD;
   let clockRunning = audio.running();
-  let voice = scheduleFrom(0);
+  let voice = scheduleFrom(elapsed);
   let shown: number | null = null;
   let done = false;
   let frame = requestAnimationFrame(tick);
@@ -29,9 +29,7 @@ export function playWords(
   function scheduleFrom(offset: number): Voice | null {
     const created = createVoice(audio, "direct", opts.toneHz);
     if (!created) return null;
-    for (const tone of shiftTimeline(timeline, startAt).elements) {
-      if (tone.off > startAt + offset) playTone(created.gain, tone);
-    }
+    for (const tone of tonesFrom(timeline, startAt, startAt + offset)) playTone(created.gain, tone);
     created.stop(startAt + timeline.duration + RAMP);
     return created;
   }
@@ -47,15 +45,15 @@ export function playWords(
 
   function tick(): void {
     elapsed = audio.now() - startAt;
+    if (elapsed >= timeline.duration) {
+      finish();
+      return;
+    }
     const span = timeline.glyphs.find((glyph) => elapsed >= glyph.start && elapsed < glyph.end);
     const flat = span ? span.flat : null;
     if (flat !== shown) {
       shown = flat;
       opts.onGlyph(flat);
-    }
-    if (elapsed >= timeline.duration) {
-      finish();
-      return;
     }
     frame = requestAnimationFrame(tick);
   }
@@ -67,7 +65,7 @@ export function playWords(
     unsubscribe();
     voice?.silence();
     voice = null;
-    if (shown !== null) opts.onGlyph(null);
+    opts.onGlyph(null);
     if (active === playback) active = null;
     opts.onEnd();
   }

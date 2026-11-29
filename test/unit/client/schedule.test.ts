@@ -3,6 +3,7 @@ import {
   INITIAL_SYMBOL_STATE,
   scheduleSymbols,
   shiftTimeline,
+  tonesFrom,
   type SymbolState,
 } from "../../../src/client/audio/schedule";
 import type { Timeline, Timing, ToneSpan } from "../../../src/shared/timing";
@@ -108,5 +109,42 @@ describe("shiftTimeline", () => {
       duration: 2,
     });
     expect(timeline.elements[0]).toEqual({ on: 0, off: 0.25 });
+  });
+});
+
+describe("tonesFrom", () => {
+  const timeline: Timeline = {
+    elements: [
+      { on: 0, off: 1 },
+      { on: 2, off: 5 },
+      { on: 6, off: 7 },
+    ],
+    glyphs: [],
+    duration: 7,
+  };
+
+  it.each<[string, number, ToneSpan[]]>([
+    [
+      "keeps every tone when the clock is still in the lead",
+      9.5,
+      [
+        { on: 10, off: 11 },
+        { on: 12, off: 15 },
+        { on: 16, off: 17 },
+      ],
+    ],
+    [
+      "keeps a tone that starts at the handover",
+      12,
+      [
+        { on: 12, off: 15 },
+        { on: 16, off: 17 },
+      ],
+    ],
+    ["drops a tone already sounding at the handover", 13, [{ on: 16, off: 17 }]],
+    ["drops a tone that has ended", 15.5, [{ on: 16, off: 17 }]],
+    ["drops everything after the last tone starts", 16.5, []],
+  ])("%s", (_name, now, expected) => {
+    expect(tonesFrom(timeline, 10, now)).toEqual(expected);
   });
 });

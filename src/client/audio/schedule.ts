@@ -50,3 +50,8 @@ export function shiftTimeline(timeline: Timeline, startAt: number): Timeline {
     duration: timeline.duration,
   };
 }
+
+// A tone already sounding at the handover would jump straight to full gain, a click, so it is skipped.
+export function tonesFrom(timeline: Timeline, startAt: number, now: number): ToneSpan[] {
+  return shiftTimeline(timeline, startAt).elements.filter((tone) => tone.on >= now);
+}

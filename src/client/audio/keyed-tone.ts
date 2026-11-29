@@ -17,7 +17,14 @@ export function createKeyedTone(audio: Audio, toneHz: () => number): KeyedTone {
       if (voice) rampTo(voice.gain, 1, audio.now());
     },
     up() {
-      if (voice && audio.running()) rampTo(voice.gain, 0, audio.now());
+      if (!voice) return;
+      if (audio.running()) {
+        rampTo(voice.gain, 0, audio.now());
+        return;
+      }
+      // Suspended with the key held: audio.now() is on the fallback clock, so the voice silences on its own.
+      voice.silence();
+      voice = null;
     },
     dispose() {
       voice?.silence();
