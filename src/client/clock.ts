@@ -28,11 +28,6 @@ function fields(ts: number, utcZone: boolean) {
   };
 }
 
-export function formatClock(ts: number, at: ClockView): string {
-  const f = fields(ts, at.utc);
-  return `${pad(f.hours)}:${pad(f.minutes)}`;
-}
-
 export function formatTime(ts: number, at: ClockView): string {
   const f = fields(ts, at.utc);
   const diff = fields(at.now, at.utc).day - f.day;

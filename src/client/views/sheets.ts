@@ -29,7 +29,7 @@ function overlay(onClose: () => void): { ov: HTMLDivElement; cleanup(): void } {
   ov.addEventListener("pointerdown", (e) => {
     if (e.target === ov) onClose();
   });
-  // Esc closes an open tooltip before the overlay (spec 14).
+  // Esc closes an open tooltip before the overlay.
   const onKey = (e: KeyboardEvent): void => {
     if (e.key === "Escape" && !document.querySelector(".tip:popover-open")) onClose();
   };
@@ -115,7 +115,7 @@ export function openSettings(ctx: AppContext, opts: { close(): void; tipOpen: bo
   }
   const autoLamp = h("span", { style: { display: "flex", alignItems: "center", gap: "5px", letterSpacing: ".14em", color: "var(--label)" } });
   const manualBox = h("input", { type: "checkbox", checked: true });
-  // Only the flag changes, so automatic adjustment resumes from the values on screen (spec 12.4).
+  // Only the flag changes, so automatic adjustment resumes from the values on screen.
   manualBox.addEventListener("change", () => {
     if (!manualBox.checked) settings.set({ keyingManual: false });
   });
@@ -259,7 +259,7 @@ export function openCalibration(ctx: AppContext, opts: { close(): void }): () =>
     }
     if (pressedAt === null) return;
     state = recordPress(state, edge.ts - pressedAt);
-    // Calibration clears the manual override, so automatic adjustment continues from these values (spec 12.5).
+    // Calibration clears the manual override, so automatic adjustment continues from these values.
     if (state.step === "result" && state.values && !settings.set({ ...state.values, keyingManual: false }).ok) {
       state = { ...state, step: "fail" };
     }

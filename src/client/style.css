@@ -1,4 +1,4 @@
-/* seedubya prototype styles. Tokens first, then components, then views and breakpoints.
+/* seedubya styles. Tokens first, then components, then views and breakpoints.
    Breakpoints: phone < 700px, tablet 700-1099px, desktop >= 1100px. */
 :root {
   --olive: #4a4f3b; --olive-raised: #5d624c; --olive-hi: #62664f; --olive-lo: #474b39; --olive-line: #5c614b; --olive-shadow: #2f3226;

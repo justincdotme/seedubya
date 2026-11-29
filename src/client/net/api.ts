@@ -1,4 +1,5 @@
 import type {
+  ApiError,
   ErrorCode,
   InviteResponse,
   MeResponse,
@@ -46,13 +47,11 @@ const ERROR_CODES: Record<ErrorCode, true> = {
   room_full: true,
 };
 
-type ErrorBody = { error: ErrorCode; field?: string; username?: string };
-
-function errorBody(body: unknown): ErrorBody | null {
+function errorBody(body: unknown): ApiError | null {
   if (typeof body !== "object" || body === null) return null;
   const { error, field, username } = body as Record<string, unknown>;
   if (typeof error !== "string" || !Object.prototype.hasOwnProperty.call(ERROR_CODES, error)) return null;
-  const parsed: ErrorBody = { error: error as ErrorCode };
+  const parsed: ApiError = { error: error as ErrorCode };
   if (typeof field === "string") parsed.field = field;
   if (typeof username === "string") parsed.username = username;
   return parsed;

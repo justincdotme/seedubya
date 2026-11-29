@@ -8,7 +8,7 @@ import type { Route } from "./route";
 import type { SettingsStore } from "./settings";
 import type { Store } from "./store";
 
-// The settings sheet and the live room both offer PREVIEW; only the live room knows whether a draft is open (spec 16.2).
+// The settings sheet and the live room both offer PREVIEW; only the live room knows whether a draft is open.
 export type PreviewLock = { locked(): boolean; set(check: (() => boolean) | null): void };
 
 export function createPreviewLock(): PreviewLock {
@@ -34,7 +34,7 @@ export type AppContext = {
   backoffRandom(): number;
   previewLock: PreviewLock;
   expired(): boolean;
-  // The room socket cannot see an expiry or lost membership that an API call reported, so it closes itself from here (spec 7).
+  // The room socket cannot see an expiry or lost membership that an API call reported, so it closes itself from here.
   // A listener added after expiry runs at once, so a view mounted under the banner never connects.
   onExpired(listener: (why: SessionEnd) => void): () => void;
 };

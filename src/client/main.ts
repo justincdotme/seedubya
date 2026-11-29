@@ -10,7 +10,7 @@ import { createApi } from "./net/api";
 import { createSettingsStore, type StorageLike } from "./settings";
 import { createStore } from "./store";
 
-// Reading window.localStorage throws in some private windows and when site data is blocked (spec 19).
+// Reading window.localStorage throws in some private windows and when site data is blocked.
 function localStorageOrNull(): StorageLike | null {
   try {
     return window.localStorage;

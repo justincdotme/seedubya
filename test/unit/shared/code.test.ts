@@ -27,7 +27,7 @@ const sk = { code: "...-.-", text: "<SK>" };
 
 describe("wordsToCode", () => {
   it.each([
-    { name: "the spec example", input: "WAS U", code: ".-- .- ... / ..-" },
+    { name: "a two-word message", input: "WAS U", code: ".-- .- ... / ..-" },
     { name: "a prosign attached to a word", input: "TEST<SK> 73", code: "- . ... - ...-.- / --... ...--" },
     {
       name: "a call with a closing prosign",
@@ -71,7 +71,7 @@ describe("isValidCode", () => {
 
   it.each([
     { name: "one dit", code: "." },
-    { name: "the spec example", code: ".-- .- ... / ..-" },
+    { name: "a two-word code", code: ".-- .- ... / ..-" },
     { name: "a lone SK", code: "...-.-" },
     { name: "exactly 500 glyphs", code: Array<string>(500).fill(".").join(" ") },
     { name: "exactly 4000 characters", code: atLimitChars },

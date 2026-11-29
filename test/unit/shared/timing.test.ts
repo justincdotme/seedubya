@@ -43,7 +43,7 @@ describe("timing", () => {
       expected: { unit: 0.1, dit: 0.1, dah: 0.3, elementGap: 0.1, glyphGap: 0.3, wordGap: 0.7 },
     },
     {
-      name: "Farnsworth 20/10, the spec check values",
+      name: "Farnsworth 20/10, the PARIS check values",
       speeds: { charWpm: 20, overallWpm: 10 },
       expected: { unit: 0.06, dit: 0.06, dah: 0.18, elementGap: 0.06, glyphGap: 0.6537, wordGap: 1.5253 },
     },

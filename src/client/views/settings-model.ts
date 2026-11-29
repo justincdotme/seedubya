@@ -5,7 +5,7 @@ import type { KeyingValues } from "../settings";
 export type KeyingKey = keyof KeyingValues;
 export type KeyingEdit = { ok: true; values: KeyingValues } | { ok: false; message: string };
 
-// Spec 12.4 and 14: refuse an out-of-order or out-of-range value where it is entered, never replace it silently.
+// Refuse an out-of-order or out-of-range value where it is entered, never replace it silently.
 export function keyingEdit(current: KeyingValues, key: KeyingKey, raw: string): KeyingEdit {
   const trimmed = raw.trim();
   if (!/^\d+$/.test(trimmed)) return { ok: false, message: "Whole milliseconds only." };
@@ -22,7 +22,7 @@ export function keyingEdit(current: KeyingValues, key: KeyingKey, raw: string): 
 
 const clamp = (v: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, Math.round(v)));
 
-// Both speeds go into one patch, so the store never sees overall above character and never falls back to a default (spec 4.5).
+// Both speeds go into one patch, so the store never sees overall above character and never falls back to a default.
 export function speedPatch(
   current: { charWpm: number; overallWpm: number },
   field: "charWpm" | "overallWpm",
@@ -61,8 +61,8 @@ export function recordPress(state: CalibrationState, ms: number): CalibrationSta
   if (state.step === "dahs") {
     const dahs = [...state.dahs, ms];
     if (dahs.length < CALIBRATION_PRESSES) return { ...state, dahs };
-    const result = calibrate(state.dits, dahs);
-    return result.ok ? { ...state, dahs, step: "result", values: result.values } : { ...state, dahs, step: "fail" };
+    const calibration = calibrate(state.dits, dahs);
+    return calibration.ok ? { ...state, dahs, step: "result", values: calibration.values } : { ...state, dahs, step: "fail" };
   }
   return state;
 }

@@ -171,12 +171,12 @@ export class Composer {
     for (const ch of chars) {
       if (this.draft.ended) break;
       const before = this.draft.count();
-      const result = this.draft.typeChar(ch);
-      if (result === "unsupported") this.showNote(`Not a Morse character: ${ch}`);
-      else if (result === "limit") {
+      const typed = this.draft.typeChar(ch);
+      if (typed === "unsupported") this.showNote(`Not a Morse character: ${ch}`);
+      else if (typed === "limit") {
         this.showNote("500 characters reached. Only <SK> fits now.");
         break;
-      } else if (result === "ok") this.sidetoneFrom(before);
+      } else if (typed === "ok") this.sidetoneFrom(before);
     }
     this.render();
   }
@@ -204,13 +204,13 @@ export class Composer {
       this.decoder.reset();
       return;
     }
-    const result = this.draft.pressSK();
+    const pressed = this.draft.pressSK();
     this.decoder.reset();
-    if (result === "ended") {
+    if (pressed === "ended") {
       this.typedTone.feed(`${SK_CODE} `);
       return;
     }
-    this.showNote(SK_NOTES[result]);
+    this.showNote(SK_NOTES[pressed]);
   }
 
   private changed(): void {
@@ -241,10 +241,6 @@ export class Composer {
     this.showNote("");
   }
 
-  showError(text: string): void {
-    this.showNote(text);
-  }
-
   private showNote(text: string): void {
     this.note = text;
     this.render();
@@ -252,9 +248,9 @@ export class Composer {
 
   private setMode(mode: InputMode): boolean {
     this.decoder.finishGlyph();
-    const result = this.draft.setMode(mode);
+    const switched = this.draft.setMode(mode);
     this.decoder.reset();
-    if (!result.ok) {
+    if (!switched.ok) {
       this.showNote("Remove the ? glyphs first. Their code cannot be typed as text.");
       return false;
     }

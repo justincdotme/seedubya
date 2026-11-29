@@ -45,7 +45,7 @@ export function createRevealQueue(): RevealQueue {
 export type CardFlags = { mine: boolean; heard: boolean; complete: boolean; queued: boolean; saved: boolean };
 export type CardStatus = { sending: boolean; notSaved: boolean; live: boolean; open: boolean; playable: boolean };
 
-// Spec 16.4: SENDING from the first symbol until the msg has arrived (or the sender left) and the backlog has been heard.
+// SENDING lasts from the first symbol until the msg has arrived (or the sender left) and the backlog has been heard.
 export function cardStatus(f: CardFlags): CardStatus {
   const sending = !f.mine && f.heard && (!f.complete || f.queued);
   return { sending, notSaved: !f.saved, live: sending, open: !f.saved && !sending, playable: f.saved && !sending };
@@ -63,7 +63,7 @@ export function awayMembers(users: readonly UserDto[], room: readonly RoomEntry[
 
 export type SenderCard = { key: string; conn: string; mine: boolean; heard: boolean; complete: boolean };
 
-// Spec 16.4: a sender who left ends their transmission. With the socket down there is no room, so every sender counts as gone.
+// A sender who left ends their transmission. With the socket down there is no room, so every sender counts as gone.
 export function departedSenders(cards: Iterable<SenderCard>, room: readonly RoomEntry[]): string[] {
   const keys: string[] = [];
   for (const c of cards) {
@@ -148,7 +148,7 @@ export function unmaskTargets(cards: Iterable<UnmaskCandidate>, requested: Reado
 
 export type UnmaskLedger = { take(cards: Iterable<UnmaskCandidate>, shown: boolean): number[]; failed(id: number): void };
 
-// API calls are never retried on their own (spec 19), so a failed unmask waits until the member turns TEXT on again.
+// API calls are never retried on their own, so a failed unmask waits until the member turns TEXT on again.
 export function createUnmaskLedger(): UnmaskLedger {
   const asked = new Set<number>();
   const failed = new Set<number>();
@@ -174,7 +174,7 @@ export function createUnmaskLedger(): UnmaskLedger {
 
 export type RoomLink = { open(): void; close(): void };
 
-// Subscribing before opening means an expiry already reported keeps the room from ever connecting (spec 7, 19).
+// Subscribing before opening means an expiry already reported keeps the room from ever connecting.
 export function openUnlessExpired(
   onExpired: (listener: (why: SessionEnd) => void) => () => void,
   room: RoomLink,

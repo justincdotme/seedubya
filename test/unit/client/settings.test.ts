@@ -60,7 +60,7 @@ function loadFrom(stored: Record<string, unknown>): Settings {
 }
 
 describe("loadSettings", () => {
-  it("uses the defaults from the spec table", () => {
+  it("uses the defaults when nothing is stored", () => {
     expect(loadSettings(null)).toEqual({
       charWpm: 20,
       overallWpm: 10,

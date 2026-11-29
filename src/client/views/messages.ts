@@ -134,11 +134,11 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
   function inviteSection(): HTMLElement[] {
     const email = h("input", { class: "paper", type: "email", placeholder: "friend@example.com", "aria-label": "Email to invite" });
     const err = h("div", { class: "form-err", role: "alert" });
-    const result = h("div");
+    const invited = h("div");
     const go = h("button", { type: "button", class: "btn btn--ivory btn--small" }, "INVITE");
     go.addEventListener("click", async () => {
       err.textContent = "";
-      clear(result);
+      clear(invited);
       const res = await api.invite(email.value);
       if (!res.ok) {
         err.textContent = res.error === "conflict" ? "That address is already a member or invited."
@@ -157,12 +157,12 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
           toast("Copy failed: select the link and copy it");
         }
       });
-      result.append(h("div", { class: "invite-result" },
+      invited.append(h("div", { class: "invite-result" },
         h("span", { class: "eng" }, `INVITED ${user.username.toUpperCase()}`), h("code", null, inviteLink),
         h("div", { class: "row" }, copy, h("a", { class: "btn btn--ivory btn--small", href: mail }, "OPEN MAIL"))));
       email.value = "";
     });
-    return [h("div", { class: "section-h" }, h("span", null, "INVITE")), h("div", { class: "row" }, h("div", { class: "grow" }, email), go), err, result];
+    return [h("div", { class: "section-h" }, h("span", null, "INVITE")), h("div", { class: "row" }, h("div", { class: "grow" }, email), go), err, invited];
   }
 
   function peoplePanel(): HTMLElement {
@@ -201,7 +201,7 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
     clear(peopleCol).append(peoplePanel());
   }
 
-  // Revealing text anywhere records the first unmask, including the reply strip (spec 15.5).
+  // Revealing text anywhere records the first unmask, including the reply strip.
   function maskSwitch(cellsEl: HTMLElement, m: MessageDto): HTMLDivElement {
     let requested = false;
     return seg<"cw" | "text">([["cw", "CW"], ["text", "TEXT"]], "cw", (v) => {
@@ -257,7 +257,7 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
     if (replyTarget(m, me.id) !== null) {
       inner.append(h("div", { style: { flex: "1" } }), h("a", { class: "btn btn--ivory", href: `#/reply/${m.id}` }, "REPLY"));
     }
-    // Only a recipient's open changes read state (spec 15.6).
+    // Only a recipient's open changes read state.
     if (m.myState) {
       void store.loadInbox().then(() => {
         if (!destroyed) renderList();

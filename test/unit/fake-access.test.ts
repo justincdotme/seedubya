@@ -11,7 +11,7 @@ describe("fake-access --host validation", () => {
 
   it.each([
     ["127.0.0.1", "127.0.0.1"],
-    ["192.168.1.20", "192.168.1.20"],
+    ["192.0.2.20", "192.0.2.20"],
     ["fe80::1", "fe80::1"],
     ["[fe80::1]", "fe80::1"],
   ])("accepts %j", (value, expected) => {
@@ -24,16 +24,16 @@ describe("fake-access --host validation", () => {
 });
 
 describe("fake-access Host check", () => {
-  const bound = ["127.0.0.1", "192.168.1.20", "fe80::1"];
+  const bound = ["127.0.0.1", "192.0.2.20", "fe80::1"];
 
-  it.each(["localhost:8788", "127.0.0.1:8789", "LOCALHOST", "192.168.1.20:8788", "[fe80::1]:8788"])(
+  it.each(["localhost:8788", "127.0.0.1:8789", "LOCALHOST", "192.0.2.20:8788", "[fe80::1]:8788"])(
     "allows %j",
     (header) => {
       expect(hostAllowed(header, bound)).toBe(true);
     },
   );
 
-  it.each(["evil.example.com:8788", "192.168.1.21:8788", "localhost.evil.example.com", "", "a b", undefined])(
+  it.each(["evil.example.com:8788", "192.0.2.21:8788", "localhost.evil.example.com", "", "a b", undefined])(
     "refuses %j",
     (header) => {
       expect(hostAllowed(header, bound)).toBe(false);
