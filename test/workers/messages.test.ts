@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from "vitest";
 import type { MessageDto, SummaryListResponse, UserDto } from "../../src/shared/protocol";
-import { openMessage, storeMessage, unmask } from "../../src/station/messages";
+import { listMessages, openMessage, storeMessage, unmask } from "../../src/station/messages";
 import { findUserById, type UserRow } from "../../src/station/users";
 import { addMember, api, inStation, inviteOnly, resetStation, signIn, type ApiReply } from "./helpers";
 
@@ -182,6 +182,57 @@ describe("lists", () => {
     const second = (await api(reader, "GET", `/api/messages?box=${box}&before=${newestFirst[49]}`)).body as { messages: Array<{ id: number }>; more: boolean };
     expect(second.messages.map((m) => m.id)).toEqual(newestFirst.slice(50));
     expect(second.more).toBe(false);
+  });
+
+  it("pages an inbox mixed with other members' mail by id, newest first, keeping each row's state", async () => {
+    const mine = await inStation((sql) => {
+      const ids: number[] = [];
+      for (let n = 0; n < 72; n += 1) {
+        const toDad = n % 4 !== 3;
+        const id = storeMessage(sql, {
+          from: n % 2 === 0 ? you.id : friend.id, kind: n % 5 === 0 ? "room" : "direct",
+          content: { code: HI, text: null }, device: null,
+          recipients: toDad ? [{ userId: dad.id, read: n % 3 === 0 }] : [{ userId: you.id, read: false }],
+        }, 1_000 + n);
+        if (toDad) ids.push(id);
+      }
+      return ids;
+    });
+    const expected = [...mine].reverse();
+    const first = (await api("dad@example.com", "GET", "/api/messages?box=inbox")).body as SummaryListResponse;
+    const before = first.messages[49]?.id;
+    const second = (await api("dad@example.com", "GET", `/api/messages?box=inbox&before=${before}`)).body as SummaryListResponse;
+    expect([first.more, second.more]).toEqual([true, false]);
+    expect([...first.messages, ...second.messages].map((m) => m.id)).toEqual(expected);
+    expect(second.messages.map((m) => [m.from.id, m.kind, m.read, m.createdAt])).toEqual(
+      expected.slice(50).map((id) => {
+        const n = id - mine[0]!;
+        return [n % 2 === 0 ? you.id : friend.id, n % 5 === 0 ? "room" : "direct", n % 3 === 0, 1_000 + n];
+      }),
+    );
+  });
+
+  it("reads a bounded number of rows for an inbox page, however long the inbox", async () => {
+    const rowsRead = await inStation((sql) => {
+      for (let n = 0; n < 500; n += 1) {
+        storeMessage(sql, {
+          from: you.id, kind: "direct", content: { code: HI, text: null }, device: null,
+          recipients: [{ userId: dad.id, read: false }],
+        }, 1_000 + n);
+      }
+      const cursors: SqlStorageCursor<Record<string, SqlStorageValue>>[] = [];
+      const counting = {
+        exec: (query: string, ...bindings: unknown[]) => {
+          const cursor = sql.exec(query, ...bindings);
+          cursors.push(cursor);
+          return cursor;
+        },
+      } as unknown as SqlStorage;
+      const reply = listMessages(counting, requireRow(sql, dad.id), "inbox", null);
+      expect((reply.body as SummaryListResponse).messages).toHaveLength(50);
+      return cursors.reduce((sum, cursor) => sum + cursor.rowsRead, 0);
+    });
+    expect(rowsRead).toBeLessThan(200);
   });
 
   it("leaves room messages the caller neither sent nor received out of the room box", async () => {

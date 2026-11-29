@@ -52,8 +52,8 @@ const INBOX_PAGE = `
   FROM message_recipients r
   JOIN messages m ON m.id = r.message_id
   JOIN users u ON u.id = m.from_user
-  WHERE r.user_id = ? AND m.id < ?
-  ORDER BY m.id DESC
+  WHERE r.user_id = ? AND r.message_id < ?
+  ORDER BY r.message_id DESC
   LIMIT ?`;
 
 const SENT_PAGE = `
