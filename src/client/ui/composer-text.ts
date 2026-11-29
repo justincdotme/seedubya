@@ -1,4 +1,4 @@
-import type { ParseError } from "../../shared/morse";
+import { MAX_GLYPHS, type ParseError } from "../../shared/morse";
 
 export function visibleErrors(errors: readonly ParseError[], text: string): ParseError[] {
   return errors.filter((e) => {
@@ -23,6 +23,11 @@ export function errorText(error: ParseError, text: string): string {
     case "empty":
       return "Nothing to send yet.";
   }
+}
+
+// Not clamped, so a draft past the limit reads as over it, matching the too-long error.
+export function glyphCounter(count: number): string {
+  return `${count} / ${MAX_GLYPHS}`;
 }
 
 // Ctrl+Enter typed into another field, such as the callsign box beside Write at desktop width, belongs to that field.

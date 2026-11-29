@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { ParseError } from "../../../src/shared/morse";
-import { errorText, shortcutAllowed, visibleErrors } from "../../../src/client/ui/composer-text";
+import { errorText, glyphCounter, shortcutAllowed, visibleErrors } from "../../../src/client/ui/composer-text";
 
 const err = (reason: ParseError["reason"], index: number, length: number): ParseError => ({ reason, index, length });
 
@@ -39,5 +39,15 @@ describe("shortcutAllowed", () => {
     { name: "an editable region outside the composer", f: focus("DIV", true), inside: false, want: false },
   ])("$name", ({ f, inside, want }) => {
     expect(shortcutAllowed(f, inside)).toBe(want);
+  });
+});
+
+describe("glyphCounter", () => {
+  it.each([
+    { name: "an empty draft", count: 0, want: "0 / 500" },
+    { name: "one short of the limit, where only <SK> fits", count: 499, want: "499 / 500" },
+    { name: "typed past the limit is not clamped, so it agrees with the too-long error", count: 512, want: "512 / 500" },
+  ])("$name", ({ count, want }) => {
+    expect(glyphCounter(count)).toBe(want);
   });
 });

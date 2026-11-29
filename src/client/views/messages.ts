@@ -391,7 +391,8 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
       } else {
         c.showText.classList.add("tog--fill");
         rowCw.replaceChildren(c.modeSeg, c.last, c.showText);
-        body.append(rowCw, c.code, c.text);
+        rowBelow.replaceChildren(h("span", { class: "grow" }), c.counter);
+        body.append(rowCw, c.code, c.text, rowBelow);
       }
     }
     arrange();

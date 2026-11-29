@@ -469,7 +469,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
     const row = h("div", { class: "row" }, c.modeSeg, mode === "cw" ? c.showText : c.showCode, c.last);
     const boxes = mode === "text" ? [c.text, c.code] : [c.code, c.text];
     txPanel.replaceChildren(
-      h("div", { class: "row" }, h("span", { class: "plate" }, "TRANSMIT"), h("span", { class: "grow" }), previewTog),
+      h("div", { class: "row" }, h("span", { class: "plate" }, "TRANSMIT"), h("span", { class: "grow" }), c.counter, previewTog),
       openLine, row, ...boxes, c.err, h("div", { class: "key-row" }, c.key, c.sk));
   }
 

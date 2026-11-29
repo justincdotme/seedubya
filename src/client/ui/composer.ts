@@ -1,5 +1,4 @@
 import { wordsToCode, SK_CODE } from "../../shared/code";
-import { MAX_GLYPHS } from "../../shared/morse";
 import { formatBinding } from "../keying/binding";
 import { Decoder } from "../keying/decoder";
 import { keyboardKey, screenKey, type KeyEdge, type KeySource } from "../keying/key-source";
@@ -7,7 +6,7 @@ import { createKeyedTone, type KeyedTone } from "../audio/keyed-tone";
 import { createSymbolPlayer, type SymbolPlayer } from "../audio/symbol-player";
 import type { AppContext } from "../context";
 import type { InputMode, Settings } from "../settings";
-import { errorText, shortcutAllowed, visibleErrors } from "./composer-text";
+import { errorText, glyphCounter, shortcutAllowed, visibleErrors } from "./composer-text";
 import { GLYPH, h, keyButton, overlayOpen, seg, setSeg, toggle } from "./dom";
 import { Draft, type SkResult } from "./draft";
 import { play, stopPlayback } from "./play";
@@ -311,7 +310,7 @@ export class Composer {
     e.last.hidden = !cw || this.opts.streaming;
     e.hear.hidden = this.opts.streaming;
 
-    e.counter.textContent = `${d.count()} / ${MAX_GLYPHS}`;
+    e.counter.textContent = glyphCounter(d.count());
     const errors = visibleErrors(d.errors, d.text);
     e.err.textContent = errors.length ? errors.map((x) => errorText(x, d.text)).join(` ${GLYPH.sep} `) : this.note;
     e.sk.disabled = !d.canEnd();
