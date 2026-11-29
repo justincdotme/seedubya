@@ -384,5 +384,5 @@ input.paper { width: 100%; height: 44px; border: 0; font-size: 16px; }
 
 .compose .row .btn--small, .tx .row .btn--small { padding: 0 9px; font-size: 13px; letter-spacing: .06em; }
 .row .tog--fill .tog-label { overflow: hidden; text-overflow: clip; }
-.sound-banner { font-size: 13px; }
+.sound-banner { font-size: 17px; letter-spacing: .02em; }
 .tip[data-placement^="top"]::before { display: none; }

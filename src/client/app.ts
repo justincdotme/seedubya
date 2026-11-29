@@ -2,6 +2,7 @@ import type { AppContext, View } from "./context";
 import { parseRoute, type Route, type RouteName } from "./route";
 import type { Settings } from "./settings";
 import { clear, h, lamp, toast } from "./ui/dom";
+import { createSoundBanner } from "./ui/sound-banner";
 import { callsignError, senderLabel } from "./ui/view-model";
 import { mountLive } from "./views/live";
 import { mountMessages } from "./views/messages";
@@ -57,9 +58,13 @@ export function createApp(ctx: AppContext): App {
     document.title = `${unread ? `(${unread}) ` : ""}seedubya`;
   }
 
-  const paintSound = (): void => {
-    els.soundBanner.hidden = ctx.audio.running();
-  };
+  const soundBanner = createSoundBanner({
+    running: () => ctx.audio.running(),
+    setHidden: (hidden) => {
+      els.soundBanner.hidden = hidden;
+    },
+    nextFrame: (fn) => requestAnimationFrame(fn),
+  });
   const unlock = (): void => {
     void ctx.audio.unlock();
   };
@@ -202,11 +207,20 @@ export function createApp(ctx: AppContext): App {
     expired: showExpired,
     notMember: showNotInvited,
     async boot() {
-      document.addEventListener("pointerdown", unlock, { capture: true });
+      document.addEventListener("pointerdown", () => {
+        soundBanner.pointerDown();
+        unlock();
+      }, { capture: true });
+      // A touch or pen grants the user activation that resume needs on release, not on press.
+      document.addEventListener("pointerup", () => {
+        unlock();
+        soundBanner.pointerEnd();
+      }, { capture: true });
+      document.addEventListener("pointercancel", soundBanner.pointerEnd, { capture: true });
       document.addEventListener("keydown", unlock, { capture: true });
-      ctx.audio.onStateChange(paintSound);
+      ctx.audio.onStateChange(soundBanner.paint);
       els.soundButton.addEventListener("click", unlock);
-      paintSound();
+      soundBanner.paint();
       els.settings.addEventListener("click", () => { location.hash = "#/settings"; });
       els.help.addEventListener("click", () => { location.hash = "#/help"; });
       ctx.store.subscribe(refreshChrome);
