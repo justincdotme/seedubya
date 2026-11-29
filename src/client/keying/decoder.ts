@@ -31,6 +31,11 @@ export class Decoder {
   keyUp(ts: number): void {
     if (this.downAt === null) return;
     const durationMs = ts - this.downAt;
+    // A negative length is a bad timestamp, not a press, and counting it would drag the averages toward zero.
+    if (durationMs < 0) {
+      this.downAt = null;
+      return;
+    }
     const symbol = durationMs > this.values().cutoffMs ? "-" : ".";
     this.downAt = null;
     this.upAt = ts;
@@ -58,7 +63,7 @@ export class Decoder {
   nextDeadline(): number | null {
     if (this.downAt !== null || this.upAt === null) return null;
     const values = this.values();
-    // A break needs silence longer than the pause, so the first whole millisecond past it.
+    // A break needs silence longer than the pause, so one millisecond past it.
     return this.upAt + (this.glyphOpen ? values.letterPauseMs : values.wordPauseMs) + 1;
   }
 

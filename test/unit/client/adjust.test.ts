@@ -117,6 +117,7 @@ describe("createAutoAdjust", () => {
     at(1000);
     auto.press(100, ".");
     store.set({ ditMs: 200 });
+    expect(auto.values()).toEqual(keyingValues(store.get()));
     auto.flush();
     expect(store.get().ditMs).toBe(200);
     expect(store.get().keyingManual).toBe(true);

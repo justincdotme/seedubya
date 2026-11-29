@@ -20,7 +20,9 @@ function setup(values: () => KeyingValues = () => VALUES) {
 }
 
 describe("Decoder", () => {
-  it.each<[string, number, "." | "-"]>([
+  it.each<[string, number, "." | "-" | null]>([
+    ["a key-up earlier than its key-down", -5, null],
+    ["a zero-length press", 0, "."],
     ["a short press", 1, "."],
     ["a press equal to the cutoff", 300, "."],
     ["a press one millisecond over the cutoff", 301, "-"],
@@ -29,8 +31,17 @@ describe("Decoder", () => {
     const { decoder, emitted, presses } = setup();
     decoder.keyDown(1000);
     decoder.keyUp(1000 + durationMs);
-    expect(emitted).toEqual([symbol]);
-    expect(presses).toEqual([[durationMs, symbol]]);
+    expect(emitted).toEqual(symbol === null ? [] : [symbol]);
+    expect(presses).toEqual(symbol === null ? [] : [[durationMs, symbol]]);
+  });
+
+  it("lets go of the key after a key-up earlier than its key-down", () => {
+    const { decoder, emitted } = setup();
+    decoder.keyDown(1000);
+    decoder.keyUp(995);
+    decoder.keyDown(2000);
+    decoder.keyUp(2100);
+    expect(emitted).toEqual(["."]);
   });
 
   it("measures from the first key-down when a second arrives while held", () => {
