@@ -134,6 +134,8 @@ export function openSettings(ctx: AppContext, opts: { close(): void; tipOpen: bo
   };
   bindBtn.addEventListener("click", () => {
     if (capturing) return;
+    // Focus leaves the button so a Space keyup cannot click it again and restart the capture.
+    bindBtn.blur();
     bindVal.textContent = `Press keys${GLYPH.ellipsis}`;
     bindVal.classList.add("is-capturing");
     bindErr.hidden = true;
@@ -186,7 +188,7 @@ export function openSettings(ctx: AppContext, opts: { close(): void; tipOpen: bo
     h("div", { class: "binding" }, h("span", { class: "field-label" }, "Key"), bindVal, bindBtn), bindErr);
   document.body.append(ov);
   // Two frames, so the button has its final position before the tip is placed against it.
-  if (opts.tipOpen) requestAnimationFrame(() => requestAnimationFrame(() => nickTip.open()));
+  if (opts.tipOpen) requestAnimationFrame(() => requestAnimationFrame(() => { if (ov.isConnected) nickTip.open(); }));
 
   return () => {
     unsubscribe();
@@ -214,6 +216,7 @@ export function openCalibration(ctx: AppContext, opts: { close(): void }): () =>
   let tryText = "";
   let tryGlyph = "";
   let tickTimer: ReturnType<typeof setTimeout> | undefined;
+  let closed = false;
   const paintTry = (): void => {
     tryBox.textContent = tryText + tryGlyph || "\u00A0";
   };
@@ -238,7 +241,7 @@ export function openCalibration(ctx: AppContext, opts: { close(): void }): () =>
 
   // The key leaves the DOM on each render, so a render happens only after a release, never while it is held.
   const onEdge = (edge: KeyEdge): void => {
-    if (state.step === "fail") return;
+    if (closed || state.step === "fail") return;
     if (edge.down) {
       tone.down();
       downAt = edge.ts;
@@ -295,7 +298,7 @@ export function openCalibration(ctx: AppContext, opts: { close(): void }): () =>
     } else if (state.step === "fail") {
       body.append(
         h("p", { class: "cal-text", style: { margin: "0" } },
-          "Your dahs were not clearly longer than your dits. Hold each dah about three times as long as a dit, then try again."),
+          "These dits and dahs did not give usable keying values. Hold each dah about three times as long as a dit, then try again."),
         h("button", { type: "button", class: "btn btn--ivory", onclick: restart }, "TRY AGAIN"));
     } else {
       const v = settings.get();
@@ -318,6 +321,8 @@ export function openCalibration(ctx: AppContext, opts: { close(): void }): () =>
   document.body.append(ov);
 
   return () => {
+    // Stopping a source releases a held key, and that release must not finish a calibration the member closed.
+    closed = true;
     for (const source of sources) source.stop();
     clearTimeout(tickTimer);
     tryDecoder.reset();

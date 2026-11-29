@@ -19,6 +19,16 @@ describe("keyingEdit", () => {
     expect(keyingEdit(values, key, raw).ok).toBe(ok);
   });
 
+  const wide = { ditMs: 150, cutoffMs: 300, letterPauseMs: 6000, wordPauseMs: 15000 };
+  it.each([
+    { name: "cutoff at 5000 is accepted", key: "cutoffMs", raw: "5000", ok: true },
+    { name: "cutoff above 5000 is refused", key: "cutoffMs", raw: "5001", ok: false },
+    { name: "letter pause at 10000 is accepted", key: "letterPauseMs", raw: "10000", ok: true },
+    { name: "letter pause above 10000 is refused", key: "letterPauseMs", raw: "10001", ok: false },
+  ] as const)("$name while the order still holds", ({ key, raw, ok }) => {
+    expect(keyingEdit(wide, key, raw).ok).toBe(ok);
+  });
+
   it("returns the whole set with the edited value", () => {
     expect(keyingEdit(values, "wordPauseMs", " 1200 ")).toEqual({ ok: true, values: { ...values, wordPauseMs: 1200 } });
   });
