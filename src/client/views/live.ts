@@ -4,6 +4,7 @@ import type { ClientFrame, RoomEntry, ServerFrame } from "../../shared/protocol"
 import { createSymbolPlayer, type SymbolPlayer } from "../audio/symbol-player";
 import { formatAgo, formatTime } from "../clock";
 import type { AppContext, View } from "../context";
+import { createListenPing } from "../live/listen-ping";
 import { createRoomSocket, type ConnStatus } from "../live/socket";
 import { newTx, txKey } from "../live/transmissions";
 import type { Route } from "../route";
@@ -577,6 +578,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       myCard.offline = !connected;
       myCard.renderHead();
     }
+    listenPing.update({ connected, hidden: document.hidden });
     if (!connected && (self !== null || room.length > 0)) leaveRoom();
     updateTx();
     renderConn();
@@ -655,6 +657,13 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   }
   feed.addEventListener("scroll", loadOlderNearTop, { passive: true });
 
+  const listenPing = createListenPing({
+    now: () => performance.now(),
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (id) => clearTimeout(id as ReturnType<typeof setTimeout>),
+    ping: () => ctx.activity.ping(),
+  });
+
   const socket = createRoomSocket({
     transport: ctx.transport,
     api,
@@ -671,6 +680,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
 
   const onVisibility = (): void => {
     socket.visibilityChanged();
+    listenPing.update({ connected: status.state === "connected", hidden: document.hidden });
     if (!document.hidden) void store.loadUsers().then(repaintUsers);
   };
   const onOnline = (): void => socket.onlineChanged();
@@ -679,7 +689,10 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   window.addEventListener("offline", onOnline);
 
   renderConn();
-  const offExpired = openUnlessExpired(ctx.onExpired, socket, (why) => onStatus({ state: "stopped", reason: why }));
+  const offExpired = openUnlessExpired(ctx.onExpired, socket, (why) => {
+    listenPing.stop();
+    onStatus({ state: "stopped", reason: why });
+  });
   void store.loadUsers().then(repaintUsers);
   void loadScrollback();
 
@@ -696,6 +709,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       destroyed = true;
       offExpired();
       socket.close();
+      listenPing.stop();
       clearInterval(countdown);
       composer.destroy();
       for (const { player } of players.values()) player.dispose();
