@@ -215,6 +215,20 @@ describe("SettingsStore.set", () => {
     expect(store.get().toneHz).toBe(700);
   });
 
+  it("hands out a key binding that a caller cannot use to change the defaults or the store", () => {
+    const store = createSettingsStore(null);
+    const listener = vi.fn();
+    store.subscribe(listener);
+    store.get().keyBinding.code = "KeyX";
+    store.set({ toneHz: 700 });
+    (listener.mock.calls[0]?.[0] as Settings).keyBinding.code = "KeyY";
+    loadSettings(null).keyBinding.code = "KeyZ";
+    expect(DEFAULT_SETTINGS.keyBinding).toEqual({ code: "Space", ctrl: true, alt: false, shift: false, meta: false });
+    expect(DEFAULT_BINDING.code).toBe("Space");
+    expect(store.get().keyBinding.code).toBe("Space");
+    expect(loadSettings(null).keyBinding.code).toBe("Space");
+  });
+
   it("writes a value that loads back the same", () => {
     const { storage } = memoryStorage();
     const store = createSettingsStore(storage);

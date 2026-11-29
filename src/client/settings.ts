@@ -125,6 +125,11 @@ export function keyingValues(values: KeyingValues): KeyingValues {
   };
 }
 
+// Each copy gets its own binding, so a caller that edits one cannot reach the defaults or the store.
+function copySettings(settings: Settings): Settings {
+  return { ...settings, keyBinding: { ...settings.keyBinding } };
+}
+
 function assign<K extends keyof Settings>(settings: Settings, key: K, value: unknown): boolean {
   const parsed = PARSERS[key](value, settings);
   if (parsed === undefined) return false;
@@ -159,7 +164,7 @@ function readStored(storage: StorageLike | null): Record<string, unknown> | null
 }
 
 export function loadSettings(storage: StorageLike | null): Settings {
-  const settings: Settings = { ...DEFAULT_SETTINGS };
+  const settings = copySettings(DEFAULT_SETTINGS);
   const stored = readStored(storage);
   if (!stored) return settings;
   for (const key of FIELDS) assign(settings, key, stored[key]);
@@ -181,7 +186,7 @@ export function createSettingsStore(storage: StorageLike | null): SettingsStore 
   }
 
   return {
-    get: () => current,
+    get: () => copySettings(current),
     set(patch) {
       const next: Settings = { ...current };
       for (const key of FIELDS) {
@@ -199,7 +204,7 @@ export function createSettingsStore(storage: StorageLike | null): SettingsStore 
       }
       current = next;
       save();
-      for (const listener of listeners) listener(current);
+      for (const listener of listeners) listener(copySettings(current));
       return { ok: true };
     },
     subscribe(listener) {
