@@ -10,6 +10,7 @@ docs/superpowers/
 
 node_modules/
 .wrangler/
+temp/
 
 # Only the shared Claude Code settings are tracked.
 .claude/*
