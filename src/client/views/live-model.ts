@@ -60,6 +60,39 @@ export function awayMembers(users: readonly UserDto[], room: readonly RoomEntry[
   return users.filter((u) => u.status === "active" && !room.some((e) => e.u === u.id));
 }
 
+export type SenderCard = { key: string; conn: string; mine: boolean; heard: boolean; complete: boolean };
+
+// Spec 16.4: a sender who left ends their transmission. With the socket down there is no room, so every sender counts as gone.
+export function departedSenders(cards: Iterable<SenderCard>, room: readonly RoomEntry[]): string[] {
+  const keys: string[] = [];
+  for (const c of cards) {
+    if (!c.mine && c.heard && !c.complete && !room.some((e) => e.c === c.conn)) keys.push(c.key);
+  }
+  return keys;
+}
+
+// A player outlives its connection only while it still has something to sound.
+export function stalePlayers(players: Iterable<{ conn: string; busy: boolean }>, room: readonly RoomEntry[]): string[] {
+  const conns: string[] = [];
+  for (const p of players) {
+    if (!p.busy && !room.some((e) => e.c === p.conn)) conns.push(p.conn);
+  }
+  return conns;
+}
+
+export type MsgRoute = "own" | "mine" | "remote";
+
+// Sym frames show this device's open tx to everyone, so only the receiving socket's own connection id proves an echo.
+export function msgRoute(frame: { c: string; tx: string }, self: string | null, myTx: string | null): MsgRoute {
+  if (self === null || frame.c !== self) return "remote";
+  return frame.tx === myTx ? "own" : "mine";
+}
+
+// A message heard live sits on a card keyed by its connection, so scrollback can only recognize it by saved id.
+export function unseenScrollback<M extends { id: number }>(messages: readonly M[], savedIds: ReadonlySet<number>): M[] {
+  return messages.filter((m) => !savedIds.has(m.id));
+}
+
 export function needsUserReload(room: readonly RoomEntry[], users: readonly UserDto[]): boolean {
   return room.some((e) => !users.some((u) => u.id === e.u));
 }
@@ -102,6 +135,32 @@ export function unmaskTargets(cards: Iterable<UnmaskCandidate>, requested: Reado
     if (c.messageId !== null && c.recipient && !c.unmasked && !requested.has(c.messageId)) ids.push(c.messageId);
   }
   return ids;
+}
+
+export type UnmaskLedger = { take(cards: Iterable<UnmaskCandidate>, shown: boolean): number[]; failed(id: number): void };
+
+// API calls are never retried on their own (spec 19), so a failed unmask waits until the member turns TEXT on again.
+export function createUnmaskLedger(): UnmaskLedger {
+  const asked = new Set<number>();
+  const failed = new Set<number>();
+  let wasShown = false;
+  return {
+    take(cards, shown) {
+      const again = shown && !wasShown;
+      wasShown = shown;
+      if (!shown) return [];
+      if (again) {
+        for (const id of failed) asked.delete(id);
+        failed.clear();
+      }
+      const ids = unmaskTargets(cards, asked);
+      for (const id of ids) asked.add(id);
+      return ids;
+    },
+    failed(id) {
+      failed.add(id);
+    },
+  };
 }
 
 export type RoomLink = { open(): void; close(): void };

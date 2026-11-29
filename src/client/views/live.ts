@@ -13,8 +13,9 @@ import { GLYPH, clear, dot, glyphCell, h, highlighter, lamp, renderCells, render
 import { play, stopPlayback } from "../ui/play";
 import { messageWords, senderLabel } from "../ui/view-model";
 import {
-  awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, needsUserReload, openUnlessExpired, roomRows, unmaskTargets,
-  type CardStatus, type RevealQueue, type UnmaskCandidate,
+  awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, msgRoute, needsUserReload,
+  openUnlessExpired, roomRows, stalePlayers, unseenScrollback,
+  type CardStatus, type RevealQueue, type SenderCard, type UnmaskCandidate,
 } from "./live-model";
 
 type CardInit = { key: string; conn: string; from: number; device: string; mine: boolean; recipient: boolean };
@@ -65,6 +66,10 @@ class TxCard {
 
   unmaskCandidate(): UnmaskCandidate {
     return { messageId: this.saved?.id ?? null, recipient: this.init.recipient, unmasked: this.unmasked };
+  }
+
+  senderCard(): SenderCard {
+    return { key: this.init.key, conn: this.init.conn, mine: this.init.mine, heard: this.heard, complete: this.complete };
   }
 
   renderHead(): void {
@@ -203,7 +208,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   let awaitingEcho = false;
   const cards = new Map<string, TxCard>();
   const players = new Map<string, { player: SymbolPlayer; queue: RevealQueue }>();
-  const requestedUnmask = new Set<number>();
+  const unmask = createUnmaskLedger();
   const topConn = document.getElementById("topbar-conn");
 
   const wrap = h("div", { class: "live" });
@@ -227,13 +232,11 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   rx.append(h("div", { class: "rx-head" }, h("span", { class: "plate" }, "RECEIVE"),
     h("div", { class: "rx-toggles" }, rxTape, rxCode, rxText), h("span", { class: "grow" }), incoming), feed);
 
-  // A failed call is forgotten, so the next reveal records the first unmask instead.
   function revealText(): void {
     const candidates = [...cards.values()].map((c) => c.unmaskCandidate());
-    for (const id of unmaskTargets(candidates, requestedUnmask)) {
-      requestedUnmask.add(id);
+    for (const id of unmask.take(candidates, settings.get().rxText)) {
       void api.unmask(id).then((res) => {
-        if (!res.ok) requestedUnmask.delete(id);
+        if (!res.ok) unmask.failed(id);
       });
     }
   }
@@ -247,7 +250,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
     setPressed(rxCode, s.rxCode);
     setPressed(rxText, s.rxText);
     setPressed(incoming, !s.muteIncoming);
-    if (s.rxText) revealText();
+    revealText();
   }
 
   function scrollFeed(force = false): void {
@@ -287,12 +290,24 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       onIdle: () => {
         queue.clear();
         for (const card of cards.values()) if (card.init.conn === conn) card.settle();
+        if (!destroyed) retirePlayers();
         renderRoster();
       },
     });
     const entry = { player, queue };
     players.set(conn, entry);
     return entry;
+  }
+
+  // Disposing a player reports it idle again, so each one leaves the map before it is disposed.
+  function retirePlayers(): void {
+    const states = [...players].map(([conn, entry]) => ({ conn, busy: entry.player.busy() }));
+    for (const conn of stalePlayers(states, room)) {
+      const entry = players.get(conn);
+      if (!entry) continue;
+      players.delete(conn);
+      entry.player.dispose();
+    }
   }
 
   function feedPlayer(conn: string, key: string, symbols: string): void {
@@ -308,14 +323,25 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
     return cards.get(key) ?? addCard({ key, conn: f.c, from: f.from, device: f.d, mine: false, recipient: f.from !== me.id }, queuedFor(f.c, key));
   }
 
+  function endDeparted(): void {
+    for (const key of departedSenders([...cards.values()].map((c) => c.senderCard()), room)) cards.get(key)?.senderLeft();
+    retirePlayers();
+  }
+
   function setRoom(next: RoomEntry[]): void {
     room = next;
     store.setLiveRoomSize(room.length);
-    for (const card of cards.values()) {
-      if (!card.init.mine && card.heard && !card.complete && !room.some((e) => e.c === card.init.conn)) card.senderLeft();
-    }
-    if (needsUserReload(room, store.state.users)) void store.loadUsers().then(renderRoster);
+    endDeparted();
+    if (needsUserReload(room, store.state.users)) void store.loadUsers().then(repaintUsers);
     renderRoster();
+  }
+
+  // A room list from a dropped socket is stale, so the room empties and the LIVE count falls back to the user list.
+  function leaveRoom(): void {
+    self = null;
+    room = [];
+    store.setLiveRoomSize(null);
+    endDeparted();
   }
 
   // A preview-on transmission has no card yet, so a give-back also drops its tx and the next <SK> starts afresh.
@@ -341,8 +367,9 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       renderRoster();
     } else if (f.t === "msg") {
       const words = messageWords(f.code, f.text);
-      if (f.c === self || (myTx !== null && f.tx === myTx && myCard !== null)) {
-        const own = f.tx === myTx;
+      const route = msgRoute(f, self, myTx);
+      if (route !== "remote") {
+        const own = route === "own";
         const key = txKey(f.c, f.tx);
         const card = (own ? myCard : null) ?? cards.get(key) ?? addCard({ key, conn: f.c, from: f.from, device: f.d, mine: true, recipient: false }, () => false);
         card.offline = false;
@@ -361,7 +388,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
         }
         card.markSaved(f.id, f.at, words);
       }
-      if (settings.get().rxText) revealText();
+      revealText();
       updateTx();
       renderRoster();
     } else if (f.t === "err" && f.tx === myTx && awaitingEcho) {
@@ -504,6 +531,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       myCard.offline = !connected;
       myCard.renderHead();
     }
+    if (!connected && (self !== null || room.length > 0)) leaveRoom();
     updateTx();
     renderConn();
   }
@@ -520,6 +548,13 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       target.append(h("div", { class: u.online ? "roster-entry" : "roster-entry is-away" }, lamp(u.online ? "green" : ""),
         h("span", null, `${senderLabel(u)} ${GLYPH.sep} ${u.online ? "online" : formatAgo(u.lastActiveAt, ctx.now())}`)));
     }
+  }
+
+  // A card built before the user list loaded names its sender "member N" until the list arrives.
+  function repaintUsers(): void {
+    if (destroyed) return;
+    for (const card of cards.values()) card.renderHead();
+    renderRoster();
   }
 
   function renderRoster(): void {
@@ -541,9 +576,10 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       return;
     }
     const older = document.createDocumentFragment();
-    for (const m of [...res.body.messages].reverse()) {
+    const savedIds = new Set<number>();
+    for (const card of cards.values()) if (card.saved) savedIds.add(card.saved.id);
+    for (const m of unseenScrollback(res.body.messages, savedIds).reverse()) {
       const key = txKey("saved", String(m.id));
-      if (cards.has(key)) continue;
       const card = new TxCard(ctx, { key, conn: "saved", from: m.from.id, device: m.device ?? "", mine: m.from.id === me.id, recipient: m.myState !== null }, () => false);
       card.heard = true;
       card.unmasked = m.myState?.firstUnmaskedAt != null;
@@ -552,7 +588,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       older.append(card.el);
     }
     feedInner.prepend(older);
-    if (settings.get().rxText) revealText();
+    revealText();
     scrollFeed(true);
   }
 
@@ -572,7 +608,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
 
   const onVisibility = (): void => {
     socket.visibilityChanged();
-    if (!document.hidden) void store.loadUsers().then(renderRoster);
+    if (!document.hidden) void store.loadUsers().then(repaintUsers);
   };
   const onOnline = (): void => socket.onlineChanged();
   document.addEventListener("visibilitychange", onVisibility);
@@ -581,7 +617,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
 
   renderConn();
   const offExpired = openUnlessExpired(ctx.onExpired, socket, () => onStatus({ state: "stopped", reason: "expired" }));
-  void store.loadUsers().then(renderRoster);
+  void store.loadUsers().then(repaintUsers);
   void loadScrollback();
 
   return {

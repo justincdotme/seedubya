@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { RoomEntry, UserDto } from "../../../src/shared/protocol";
 import { createExpiry } from "../../../src/client/expiry";
 import {
-  awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, needsUserReload, openUnlessExpired, roomRows, unmaskTargets,
+  awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, msgRoute, needsUserReload,
+  openUnlessExpired, roomRows, stalePlayers, unmaskTargets, unseenScrollback,
 } from "../../../src/client/views/live-model";
 
 const user = (id: number, status: UserDto["status"] = "active"): UserDto => ({
@@ -102,6 +103,87 @@ describe("unmaskTargets", () => {
       { messageId: 501, recipient: true, unmasked: false },
     ];
     expect(unmaskTargets(cards, new Set([501]))).toEqual([405]);
+  });
+});
+
+describe("unmask ledger", () => {
+  const card = (messageId: number) => ({ messageId, recipient: true, unmasked: false });
+
+  it.each([
+    { name: "TEXT off asks for nothing", steps: [{ shown: false, cards: [405] }], want: [[]] },
+    { name: "each revealed message is asked for once", steps: [{ shown: true, cards: [405] }, { shown: true, cards: [405, 406] }], want: [[405], [406]] },
+    {
+      name: "a failed call is not retried while TEXT stays on",
+      steps: [{ shown: true, cards: [405], fail: [405] }, { shown: true, cards: [405, 406] }], want: [[405], [406]],
+    },
+    {
+      name: "a failed call is retried when the member reveals TEXT again",
+      steps: [{ shown: true, cards: [405], fail: [405] }, { shown: false, cards: [405] }, { shown: true, cards: [405] }], want: [[405], [], [405]],
+    },
+    {
+      name: "revealing again does not repeat a call that succeeded",
+      steps: [{ shown: true, cards: [405] }, { shown: false, cards: [405] }, { shown: true, cards: [405] }], want: [[405], [], []],
+    },
+  ])("$name", ({ steps, want }) => {
+    const ledger = createUnmaskLedger();
+    const got = steps.map((step: { shown: boolean; cards: number[]; fail?: number[] }) => {
+      const ids = ledger.take(step.cards.map(card), step.shown);
+      for (const id of step.fail ?? []) ledger.failed(id);
+      return ids;
+    });
+    expect(got).toEqual(want);
+  });
+});
+
+describe("msgRoute", () => {
+  it.each([
+    { name: "the echo of the open transmission on this socket", frame: { c: "q7", tx: "k3f9a1b2" }, self: "q7", myTx: "k3f9a1b2", want: "own" },
+    { name: "an echo on this socket of another transmission", frame: { c: "q7", tx: "zzzz0000" }, self: "q7", myTx: "k3f9a1b2", want: "mine" },
+    { name: "an echo on this socket with nothing open", frame: { c: "q7", tx: "k3f9a1b2" }, self: "q7", myTx: null, want: "mine" },
+    { name: "another connection carrying this device's open tx", frame: { c: "m2", tx: "k3f9a1b2" }, self: "q7", myTx: "k3f9a1b2", want: "remote" },
+    { name: "another connection's transmission", frame: { c: "m2", tx: "aaaa1111" }, self: "q7", myTx: "k3f9a1b2", want: "remote" },
+    { name: "before hello names this socket", frame: { c: "m2", tx: "k3f9a1b2" }, self: null, myTx: "k3f9a1b2", want: "remote" },
+  ] as const)("$name", ({ frame, self, myTx, want }) => {
+    expect(msgRoute(frame, self, myTx)).toBe(want);
+  });
+});
+
+describe("unseenScrollback", () => {
+  const messages = [{ id: 412 }, { id: 411 }, { id: 410 }];
+  it.each([
+    { name: "nothing on screen keeps every message in order", saved: [], want: [412, 411, 410] },
+    { name: "a message already on a live card is skipped", saved: [411], want: [412, 410] },
+    { name: "a retry skips what an earlier load already showed", saved: [412, 411, 410], want: [] },
+  ])("$name", ({ saved, want }) => {
+    expect(unseenScrollback(messages, new Set(saved)).map((m) => m.id)).toEqual(want);
+  });
+});
+
+describe("departedSenders", () => {
+  const room: RoomEntry[] = [{ c: "m2", u: 9, d: "Shack" }];
+  const cards = [
+    { key: "m2|aaaa1111", conn: "m2", mine: false, heard: true, complete: false },
+    { key: "q3|bbbb2222", conn: "q3", mine: false, heard: true, complete: false },
+    { key: "q3|cccc3333", conn: "q3", mine: false, heard: true, complete: true },
+    { key: "q4|dddd4444", conn: "q4", mine: false, heard: false, complete: false },
+    { key: "q7|eeee5555", conn: "q7", mine: true, heard: true, complete: false },
+  ];
+  it.each([
+    { name: "only open remote transmissions whose sender left", room, want: ["q3|bbbb2222"] },
+    { name: "with no room list every open remote transmission ends", room: [], want: ["m2|aaaa1111", "q3|bbbb2222"] },
+  ])("$name", ({ room, want }) => {
+    expect(departedSenders(cards, room)).toEqual(want);
+  });
+});
+
+describe("stalePlayers", () => {
+  const room: RoomEntry[] = [{ c: "m2", u: 9, d: "Shack" }];
+  it.each([
+    { name: "a player for a connection still in the room is kept", players: [{ conn: "m2", busy: false }], want: [] },
+    { name: "an idle player whose connection left is disposed", players: [{ conn: "q3", busy: false }], want: ["q3"] },
+    { name: "a player still sounding outlives its connection", players: [{ conn: "q3", busy: true }], want: [] },
+  ])("$name", ({ players, want }) => {
+    expect(stalePlayers(players, room)).toEqual(want);
   });
 });
 
