@@ -13,7 +13,6 @@ export const GLYPH = {
   sep: "\u00B7",
   ellipsis: "\u2026",
   back: "\u2039",
-  // The prototype's mark for an empty code box.
   empty: "\u2014",
 } as const;
 

@@ -254,6 +254,7 @@ describe("createRoomSocket", () => {
   it.each<[string, ApiResult<MeResponse>, StopReason]>([
     ["an expired session", { ok: false, status: 401, error: "expired" }, "expired"],
     ["a caller who is not a member", { ok: false, status: 403, error: "not_member", username: "stranger@example.com" }, "not_member"],
+    ["a not_member answer with no HTTP status after the session-end latch", { ok: false, status: 0, error: "not_member" }, "not_member"],
   ])("stops for good when the probe finds %s", async (_name, me, reason) => {
     const h = setup({ me });
     h.room.open();

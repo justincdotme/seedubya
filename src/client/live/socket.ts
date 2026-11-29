@@ -146,7 +146,7 @@ export function createRoomSocket(deps: RoomSocketDeps): RoomSocket {
     void deps.api.me().then((result) => {
       if (asked !== generation || state === "stopped" || result.ok) return;
       if (result.error === "expired") stop("expired");
-      else if (result.status === 403) stop("not_member");
+      else if (result.error === "not_member") stop("not_member");
     });
   }
 

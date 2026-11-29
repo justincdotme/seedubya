@@ -49,7 +49,6 @@ const ctx: AppContext = {
   utc,
   backoffRandom,
   previewLock: createPreviewLock(),
-  expired: expiry.expired,
   onExpired: expiry.onExpired,
 };
 

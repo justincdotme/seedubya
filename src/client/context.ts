@@ -33,7 +33,6 @@ export type AppContext = {
   utc: boolean;
   backoffRandom(): number;
   previewLock: PreviewLock;
-  expired(): boolean;
   // The room socket cannot see an expiry or lost membership that an API call reported, so it closes itself from here.
   // A listener added after expiry runs at once, so a view mounted under the banner never connects.
   onExpired(listener: (why: SessionEnd) => void): () => void;

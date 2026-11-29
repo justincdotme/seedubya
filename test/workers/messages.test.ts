@@ -95,16 +95,16 @@ describe("sending", () => {
   });
 
   it.each([
-    { name: "accepts typed text at", bytes: MSG_MAX_BYTES, status: 201 },
-    { name: "refuses typed text one byte over", bytes: MSG_MAX_BYTES + 1, status: 400 },
-  ])("$name the size cap, however much of it is spacing", async ({ bytes, status }) => {
+    { name: "accepts typed text at", bytes: MSG_MAX_BYTES, status: 201, stored: true, body: expect.objectContaining({ message: expect.anything() }) },
+    { name: "refuses typed text one byte over", bytes: MSG_MAX_BYTES + 1, status: 400, stored: false, body: { error: "invalid", field: "text" } },
+  ])("$name the size cap, however much of it is spacing", async ({ bytes, status, stored, body }) => {
     const text = `HI${" ".repeat(bytes - "HI<SK>".length)}<SK>`;
     expect(new TextEncoder().encode(text).length).toBe(bytes);
     const reply = await sendTo("you@example.com", dad.id, { text });
     expect(reply.status).toBe(status);
-    if (status === 400) expect(reply.body).toEqual({ error: "invalid", field: "text" });
+    expect(reply.body).toEqual(body);
     const sent = (await api("you@example.com", "GET", "/api/messages?box=sent")).body as { messages: MessageDto[] };
-    expect(sent.messages.map((m) => m.text)).toEqual(status === 201 ? [text] : []);
+    expect(sent.messages.map((m) => m.text)).toEqual(stored ? [text] : []);
   });
 
   it.each([

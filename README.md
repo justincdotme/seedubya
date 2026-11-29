@@ -145,7 +145,7 @@ npm config set min-release-age 3 --location=user
 
 The app runs on the Workers Free plan. The limits that matter, per day: 100,000 Worker requests; 100,000 Durable Object requests (incoming WebSocket messages count 20 to 1); 13,000 GB-s of Durable Object duration; 100,000 rows written and 5 million rows read. Stored data is limited to 5 GB.
 
-Normal use is far below these. Loading the app costs about 8 Worker requests (the page, its script and stylesheet, the icon the browser asks for, and four API calls), opening the live room adds one for its connection, each API call costs one Worker and one Durable Object request, and an hour of continuous live sending at 20 WPM with preview off comes to about 1,350 Durable Object requests. A message takes roughly 1 KB, so a million messages is about 1 GB. The Durable Object sleeps whenever nobody is sending or using the app.
+Normal use is far below these. Loading the app costs about 8 Worker requests (the page, its script and stylesheet, the icon the browser asks for, and four API calls), opening the live room adds one for its connection, plus two API calls (users and room history) when you arrive from another page, each API call costs one Worker and one Durable Object request, and an hour of continuous live sending at 20 WPM with preview off comes to about 1,350 Durable Object requests. A message takes roughly 1 KB, so a million messages is about 1 GB. The Durable Object sleeps whenever nobody is sending or using the app.
 
 When a limit is hit, requests fail with errors until 00:00 UTC. Nothing is charged. In the app, a failed call shows an inline error with a retry control, and the live room retries its connection with growing delays and stops after 20 failed attempts with a manual reconnect control.
 
