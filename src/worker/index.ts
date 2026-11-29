@@ -1,9 +1,6 @@
-import { DurableObject } from "cloudflare:workers";
+import { Station } from "../station/station";
+import { createWorker } from "./app";
+import { remoteKeys } from "./auth";
 
-export class Station extends DurableObject<Env> {}
-
-export default {
-  async fetch(): Promise<Response> {
-    return new Response(null, { status: 403 });
-  },
-} satisfies ExportedHandler<Env>;
+export default createWorker(remoteKeys);
+export { Station };
