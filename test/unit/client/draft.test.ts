@@ -1,0 +1,505 @@
+import { describe, expect, it, vi } from "vitest";
+import type { StreamSymbol } from "../../../src/client/keying/decoder";
+import { Draft, type SkResult } from "../../../src/client/ui/draft";
+
+const SK = "...-.-";
+
+function key(draft: Draft, code: string): void {
+  for (const symbol of code) draft.addSymbol(symbol as StreamSymbol);
+  draft.addSymbol(" ");
+}
+
+function textDraft(): Draft {
+  return new Draft({ streaming: false });
+}
+
+function cwDraft(): Draft {
+  const draft = new Draft({ streaming: false });
+  draft.setMode("cw");
+  return draft;
+}
+
+function streamingDraft(): { draft: Draft; sent: string[] } {
+  const sent: string[] = [];
+  const draft = new Draft({
+    streaming: true,
+    onSymbols: (symbols) => {
+      sent.push(symbols);
+    },
+  });
+  return { draft, sent };
+}
+
+describe("the draft as the single source of truth", () => {
+  it("derives words, code, count and the text box from typed text", () => {
+    const onChange = vi.fn();
+    const draft = new Draft({ streaming: false, onChange });
+    draft.setText("hi <ar>");
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(draft.text).toBe("hi <ar>");
+    expect(draft.count()).toBe(3);
+    expect(draft.words.flat().map((glyph) => glyph.text)).toEqual(["H", "I", "<AR>"]);
+    expect(draft.message()).toEqual({ code: ".... .. / .-.-.", text: "HI <AR>" });
+  });
+
+  it("derives the reading and the code of keyed input", () => {
+    const draft = cwDraft();
+    key(draft, "....");
+    key(draft, "..");
+    expect(draft.text).toBe("HI");
+    draft.addSymbol("/");
+    expect(draft.text).toBe("HI ");
+    key(draft, ".-.-.");
+    expect(draft.text).toBe("HI <AR>");
+    expect(draft.count()).toBe(3);
+    expect(draft.message()).toEqual({ code: ".... .. / .-.-.", text: null });
+  });
+});
+
+describe("setMode", () => {
+  it("keeps typed glyphs and their text when switching to CW", () => {
+    const draft = textDraft();
+    draft.setText("HI");
+    expect(draft.setMode("cw")).toEqual({ ok: true });
+    expect(draft.mode).toBe("cw");
+    expect(draft.words[0]?.map((glyph) => glyph.text)).toEqual(["H", "I"]);
+    expect(draft.text).toBe("HI");
+  });
+
+  it.each<[string, string, string]>([
+    ["HI", ".... .. .", "HIE"],
+    ["HI ", ".... .. / .", "HI E"],
+  ])("joins a keyed glyph after %j as code %j", (typed, code, text) => {
+    const draft = textDraft();
+    draft.setText(typed);
+    draft.setMode("cw");
+    key(draft, ".");
+    expect(draft.message().code).toBe(code);
+    expect(draft.text).toBe(text);
+  });
+
+  it("turns keyed glyphs into editable text when switching to TEXT", () => {
+    const draft = cwDraft();
+    key(draft, "....");
+    key(draft, "..");
+    draft.addSymbol("/");
+    key(draft, ".-.-.");
+    expect(draft.setMode("text")).toEqual({ ok: true });
+    expect(draft.text).toBe("HI <AR>");
+    expect(draft.message()).toEqual({ code: ".... .. / .-.-.", text: "HI <AR>" });
+  });
+
+  it("finishes a glyph still being keyed when switching to TEXT", () => {
+    const draft = cwDraft();
+    draft.addSymbol(".");
+    draft.addSymbol("-");
+    expect(draft.setMode("text")).toEqual({ ok: true });
+    expect(draft.pending).toBe("");
+    expect(draft.text).toBe("A");
+  });
+
+  it("refuses to switch to TEXT while a keyed glyph reads as ?", () => {
+    const draft = cwDraft();
+    key(draft, ".......");
+    expect(draft.setMode("text")).toEqual({ ok: false, reason: "unreadable" });
+    expect(draft.mode).toBe("cw");
+    expect(draft.message().code).toBe(".......");
+    draft.removeLast();
+    expect(draft.setMode("text")).toEqual({ ok: true });
+  });
+
+  it("finishes a glyph still being keyed before refusing the switch for it", () => {
+    const draft = cwDraft();
+    for (const symbol of ".......") draft.addSymbol(symbol as StreamSymbol);
+    expect(draft.setMode("text")).toEqual({ ok: false, reason: "unreadable" });
+    expect(draft.pending).toBe("");
+    expect(draft.message().code).toBe(".......");
+  });
+
+  it("keeps typed errors after switching to CW, where they still block <SK>", () => {
+    const draft = textDraft();
+    draft.setText("HI #");
+    expect(draft.setMode("cw")).toEqual({ ok: true });
+    expect(draft.errors.map((error) => error.reason)).toEqual(["unsupported"]);
+    key(draft, SK);
+    expect(draft.ended).toBe(false);
+    expect(draft.pressSK()).toBe("invalid");
+  });
+});
+
+describe("removeLast", () => {
+  it("removes the glyph being keyed, then the last finished glyph", () => {
+    const draft = cwDraft();
+    key(draft, ".-");
+    draft.addSymbol("-");
+    draft.addSymbol(".");
+    draft.removeLast();
+    expect(draft.pending).toBe("");
+    expect(draft.message().code).toBe(".-");
+    draft.removeLast();
+    expect(draft.count()).toBe(0);
+  });
+
+  it("keeps the word break when it removes the first glyph of a word", () => {
+    const draft = cwDraft();
+    key(draft, ".-");
+    draft.addSymbol("/");
+    key(draft, "-...");
+    draft.removeLast();
+    expect(draft.message().code).toBe(".-");
+    key(draft, "-...");
+    expect(draft.message().code).toBe(".- / -...");
+  });
+
+  it("removes typed glyphs, a prosign as one glyph", () => {
+    const draft = textDraft();
+    draft.setText("HI <AR>");
+    draft.setMode("cw");
+    draft.removeLast();
+    expect(draft.text).toBe("HI ");
+    expect(draft.count()).toBe(2);
+    draft.removeLast();
+    expect(draft.text).toBe("H");
+  });
+
+  it("does nothing while streaming", () => {
+    const { draft } = streamingDraft();
+    draft.typeChar("e");
+    draft.removeLast();
+    expect(draft.text).toBe("E");
+  });
+});
+
+describe("the 500 glyph limit", () => {
+  it("refuses <SK> on typed text that already has 500 glyphs", () => {
+    const draft = textDraft();
+    draft.setText("E".repeat(500));
+    expect(draft.canEnd()).toBe(false);
+    expect(draft.pressSK()).toBe("limit");
+    expect(draft.ended).toBe(false);
+  });
+
+  it("ends typed text at 499 glyphs with <SK> as the 500th", () => {
+    const draft = textDraft();
+    draft.setText("E".repeat(499));
+    expect(draft.pressSK()).toBe("ended");
+    expect(draft.count()).toBe(500);
+  });
+
+  it("reports typed <SK> past 500 glyphs as too long", () => {
+    const draft = textDraft();
+    draft.setText(`${"E".repeat(500)} <SK>`);
+    expect(draft.ended).toBe(false);
+    expect(draft.errors.map((error) => error.reason)).toContain("too_long");
+  });
+
+  it("accepts only <SK> when keying at 499 glyphs", () => {
+    const draft = textDraft();
+    draft.setText("E".repeat(499));
+    draft.setMode("cw");
+    key(draft, ".");
+    expect(draft.count()).toBe(499);
+    key(draft, SK);
+    expect(draft.ended).toBe(true);
+    expect(draft.count()).toBe(500);
+  });
+
+  it("accepts only <SK> when streaming typed text at 499 glyphs", () => {
+    const { draft, sent } = streamingDraft();
+    for (let i = 0; i < 499; i++) draft.typeChar("e");
+    expect(draft.typeChar("e")).toBe("limit");
+    expect([..."<SK>"].map((ch) => draft.typeChar(ch))).toEqual(["pending", "pending", "pending", "ok"]);
+    expect(draft.ended).toBe(true);
+    expect(sent[sent.length - 1]).toBe(`${SK} `);
+    expect(sent).toHaveLength(500);
+  });
+
+  it("holds keyed symbols at 499 glyphs and sends only a whole <SK>", () => {
+    const { draft, sent } = streamingDraft();
+    for (let i = 0; i < 499; i++) draft.typeChar("e");
+    draft.setMode("cw");
+    sent.length = 0;
+    key(draft, ".");
+    expect(sent).toEqual([]);
+    expect(draft.count()).toBe(499);
+    key(draft, SK);
+    expect(sent).toEqual([`${SK} `]);
+    expect(draft.ended).toBe(true);
+  });
+
+  it("stores the word break listeners heard after a glyph refused at 499", () => {
+    const { draft, sent } = streamingDraft();
+    for (let i = 0; i < 499; i++) draft.typeChar("e");
+    draft.setMode("cw");
+    sent.length = 0;
+    key(draft, ".");
+    draft.addSymbol("/");
+    draft.setMode("text");
+    for (const ch of "<SK>") draft.typeChar(ch);
+    expect(sent).toEqual(["/", `${SK} `]);
+    expect(draft.message().code.slice(-10)).toBe(`. / ${SK}`);
+  });
+});
+
+describe("pressSK", () => {
+  it.each<[string, () => Draft, SkResult]>([
+    ["an empty TEXT draft", textDraft, "empty"],
+    ["an empty CW draft", cwDraft, "empty"],
+    [
+      "typed text with an error",
+      () => {
+        const draft = textDraft();
+        draft.setText("A#");
+        return draft;
+      },
+      "invalid",
+    ],
+    [
+      "an unclosed prosign at the end",
+      () => {
+        const draft = textDraft();
+        draft.setText("HI <S");
+        return draft;
+      },
+      "invalid",
+    ],
+  ])("refuses %s", (_name, build, expected) => {
+    const draft = build();
+    const before = draft.text;
+    expect(draft.pressSK()).toBe(expected);
+    expect(draft.ended).toBe(false);
+    expect(draft.text).toBe(before);
+  });
+
+  it("ends the draft once and reports already after that", () => {
+    const draft = textDraft();
+    draft.setText("HI");
+    expect(draft.pressSK()).toBe("ended");
+    expect(draft.text).toBe("HI <SK>");
+    expect(draft.pressSK()).toBe("already");
+    expect(draft.pressSK()).toBe("already");
+    expect(draft.count()).toBe(3);
+  });
+
+  it("completes a pending keyed <SK> without adding a second one", () => {
+    const draft = cwDraft();
+    key(draft, ".-");
+    draft.addSymbol("/");
+    for (const symbol of SK) draft.addSymbol(symbol as StreamSymbol);
+    expect(draft.pressSK()).toBe("ended");
+    expect(draft.message().code).toBe(".- / ...-.-");
+  });
+
+  it("ends the draft when a keyed <SK> glyph completes", () => {
+    const draft = cwDraft();
+    key(draft, ".-");
+    draft.addSymbol("/");
+    key(draft, SK);
+    expect(draft.ended).toBe(true);
+    expect(draft.pressSK()).toBe("already");
+    expect(draft.message().code).toBe(".- / ...-.-");
+  });
+
+  it("does not end on S and K keyed as two glyphs", () => {
+    const draft = cwDraft();
+    key(draft, "...");
+    key(draft, "-.-");
+    expect(draft.ended).toBe(false);
+  });
+
+  it("does not keep a keyed <SK> on an empty draft", () => {
+    const draft = cwDraft();
+    key(draft, SK);
+    expect(draft.ended).toBe(false);
+    expect(draft.count()).toBe(0);
+  });
+
+  it.each<[string, boolean]>([
+    ["HI <SK>", true],
+    ["HI <VA>", true],
+    ["TEST<SK>", true],
+    ["<SK>", false],
+    ["HI S K", false],
+    ["<SK> HI", false],
+  ])("typing %j ends the draft: %s", (raw, ended) => {
+    const draft = textDraft();
+    draft.setText(raw);
+    expect(draft.ended).toBe(ended);
+  });
+});
+
+describe("message text", () => {
+  it.each<[string, (draft: Draft) => void, string | null]>([
+    [
+      "every glyph typed",
+      (draft) => {
+        draft.setText("hi");
+      },
+      "HI <SK>",
+    ],
+    [
+      "typed text ended by the control in CW input",
+      (draft) => {
+        draft.setText("HI");
+        draft.setMode("cw");
+      },
+      "HI <SK>",
+    ],
+    [
+      "typed text followed by a keyed glyph",
+      (draft) => {
+        draft.setText("HI ");
+        draft.setMode("cw");
+        key(draft, ".");
+      },
+      null,
+    ],
+    [
+      "keyed glyphs only",
+      (draft) => {
+        draft.setMode("cw");
+        key(draft, "....");
+      },
+      null,
+    ],
+    [
+      "keyed glyphs turned into text",
+      (draft) => {
+        draft.setMode("cw");
+        key(draft, "....");
+        key(draft, "..");
+        draft.setMode("text");
+      },
+      "HI <SK>",
+    ],
+  ])("is present only when every glyph was typed: %s", (_name, build, expected) => {
+    const draft = textDraft();
+    build(draft);
+    expect(draft.pressSK()).toBe("ended");
+    expect(draft.message().text).toBe(expected);
+  });
+});
+
+describe("reopen", () => {
+  it("removes a typed <SK> from the text and accepts a new one", () => {
+    const draft = textDraft();
+    draft.setText("HI");
+    draft.pressSK();
+    draft.reopen();
+    expect(draft.ended).toBe(false);
+    expect(draft.text).toBe("HI");
+    expect(draft.message().code).toBe(".... ..");
+    expect(draft.pressSK()).toBe("ended");
+    expect(draft.text).toBe("HI <SK>");
+  });
+
+  it("removes a typed <VA>", () => {
+    const draft = textDraft();
+    draft.setText("HI <VA>");
+    draft.reopen();
+    expect(draft.text).toBe("HI");
+  });
+
+  it("removes a keyed <SK>", () => {
+    const draft = cwDraft();
+    key(draft, ".-");
+    key(draft, SK);
+    draft.reopen();
+    expect(draft.ended).toBe(false);
+    expect(draft.message().code).toBe(".-");
+  });
+
+  it("removes the control's <SK> from a keyed draft", () => {
+    const draft = cwDraft();
+    key(draft, ".-");
+    draft.pressSK();
+    draft.reopen();
+    expect(draft.message().code).toBe(".-");
+    expect(draft.pressSK()).toBe("ended");
+    expect(draft.message().code).toBe(".- / ...-.-");
+  });
+});
+
+describe("streaming", () => {
+  it("sends each typed character, a space as a word break and a prosign on its >", () => {
+    const { draft, sent } = streamingDraft();
+    expect([..."hi <sk>"].map((ch) => draft.typeChar(ch))).toEqual(["ok", "ok", "ok", "pending", "pending", "pending", "ok"]);
+    expect(sent).toEqual([".... ", ".. ", "/", "...-.- "]);
+    expect(draft.ended).toBe(true);
+    expect(draft.text).toBe("HI <SK>");
+    expect(draft.message()).toEqual({ code: ".... .. / ...-.-", text: "HI <SK>" });
+  });
+
+  it.each(["#", "\u0131", "\u00e9"])("refuses %j without changing the text", (ch) => {
+    const { draft, sent } = streamingDraft();
+    draft.typeChar("a");
+    expect(draft.typeChar(ch)).toBe("unsupported");
+    expect(draft.text).toBe("A");
+    expect(sent).toEqual([".- "]);
+  });
+
+  it("drops an unsent prosign that cannot be completed", () => {
+    const { draft, sent } = streamingDraft();
+    draft.typeChar("<");
+    expect(draft.typeChar("1")).toBe("unsupported");
+    expect(draft.text).toBe("");
+    draft.typeChar("<");
+    draft.typeChar("a");
+    expect(draft.typeChar(">")).toBe("unsupported");
+    expect(draft.text).toBe("");
+    expect(sent).toEqual([]);
+  });
+
+  it("sends one word break for a run of spaces", () => {
+    const { draft, sent } = streamingDraft();
+    draft.typeChar("a");
+    draft.typeChar(" ");
+    draft.typeChar(" ");
+    expect(sent).toEqual([".- ", "/"]);
+  });
+
+  it("does not let typed text be replaced", () => {
+    const { draft } = streamingDraft();
+    draft.typeChar("a");
+    draft.setText("");
+    expect(draft.text).toBe("A");
+  });
+
+  it("sends the control's <SK> after a word break when a word is open", () => {
+    const { draft, sent } = streamingDraft();
+    draft.typeChar("h");
+    draft.typeChar("i");
+    expect(draft.pressSK()).toBe("ended");
+    expect(sent).toEqual([".... ", ".. ", "/...-.- "]);
+    expect(draft.text).toBe("HI <SK>");
+  });
+
+  it("sends keyed symbols as they happen and each break once", () => {
+    const { draft, sent } = streamingDraft();
+    draft.setMode("cw");
+    for (const symbol of [".", "-", " ", " ", "/", "/"] as const) draft.addSymbol(symbol);
+    expect(sent).toEqual([".", "-", " ", "/"]);
+  });
+
+  it("sends the break of a glyph still being keyed once when switching to TEXT", () => {
+    const { draft, sent } = streamingDraft();
+    draft.setMode("cw");
+    draft.addSymbol(".");
+    draft.addSymbol("-");
+    draft.setMode("text");
+    draft.addSymbol(" ");
+    expect(sent).toEqual([".", "-", " "]);
+    expect(draft.text).toBe("A");
+  });
+});
+
+describe("an unclosed < while typing", () => {
+  it.each<[string, boolean]>([
+    ["HI <S", false],
+    ["HI <S X", true],
+  ])("reports %j as an error: %s", (raw, reported) => {
+    const draft = textDraft();
+    draft.setText(raw);
+    expect(draft.errors.length > 0).toBe(reported);
+  });
+});
