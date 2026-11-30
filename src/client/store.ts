@@ -5,9 +5,11 @@ export type Paged<M> = { messages: M[]; more: boolean };
 export type ListBox = "inbox" | "sent";
 
 // A fresh first page replaces the newest rows; the older pages already loaded stay below it.
+// They stay only when the page overlaps them, since a page that falls short leaves unseen messages between the two.
 export function mergeFirstPage<M extends { id: number }>(loaded: Paged<M>, page: Paged<M>): Paged<M> {
   const oldest = page.messages[page.messages.length - 1]?.id;
-  const kept = page.more && oldest !== undefined ? loaded.messages.filter((m) => m.id < oldest) : [];
+  const overlaps = oldest !== undefined && (loaded.messages[0]?.id ?? -1) >= oldest;
+  const kept = page.more && overlaps ? loaded.messages.filter((m) => m.id < oldest) : [];
   return { messages: [...page.messages, ...kept], more: kept.length > 0 ? loaded.more : page.more };
 }
 

@@ -37,6 +37,11 @@ describe("mergeFirstPage", () => {
       want: { ids: [32, 31], more: false },
     },
     {
+      name: "loaded rows that the fresh page does not reach are dropped, since messages between them are missing",
+      loaded: { messages: ids(5, 5), more: false }, page: { messages: ids(3, 60), more: true },
+      want: { ids: [60, 59, 58], more: true },
+    },
+    {
       name: "a page that reaches no further than before keeps the first page's more",
       loaded: { messages: ids(3, 30), more: true }, page: { messages: ids(3, 30), more: true },
       want: { ids: [30, 29, 28], more: true },
