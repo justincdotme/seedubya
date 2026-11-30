@@ -115,6 +115,17 @@ Access handles login. The app has no login code; it verifies the token Access at
 
 To change a value later, such as the admin list, edit `.env.production` and run the deploy command again.
 
+### Deploying from GitHub with Workers Builds
+
+Instead of deploying from your machine, the Worker can build from the repository on every push:
+
+- Name the Worker `seedubya` to match `wrangler.jsonc`, or the build fails.
+- Branch `main`, build command `npm run build`, deploy command `npx wrangler deploy`.
+- Turn off builds for other branches, so no preview deployment exists outside Access.
+- Set the six variables under the Worker's Settings, Variables & Secrets. Build variables are not visible to the running Worker.
+
+The build image's default npm ignores `min-release-age` and `strict-allow-scripts`. The `packageManager` field in `package.json` pins the npm version the build uses, so keep it an exact version of 11.16 or later.
+
 ## First login, inviting people and callsigns
 
 - Open `https://cw.example.com` and sign in with a one-time PIN sent to an email listed in `ADMIN_EMAILS`. The first sign-in of an admin email creates its account.
