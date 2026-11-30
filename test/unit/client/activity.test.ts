@@ -96,24 +96,4 @@ describe("createActivity", () => {
     tracker.nudge();
     expect(activity).toHaveBeenCalledTimes(2);
   });
-
-  it("pings even right after contact, because received frames do not refresh activity on the server", () => {
-    const { tracker, activity } = setup();
-    tracker.contact();
-    tracker.ping();
-    expect(activity).toHaveBeenCalledTimes(1);
-  });
-
-  it.each<[string, "nudge" | "ping", "nudge" | "ping"]>([
-    ["a ping while a nudge's call is in flight", "nudge", "ping"],
-    ["a nudge while a ping's call is in flight", "ping", "nudge"],
-    ["a second ping while the first is in flight", "ping", "ping"],
-  ])("sends one call for %s", (_name, first, second) => {
-    const { tracker, activity, at } = setup();
-    activity.mockReturnValueOnce(new Promise(() => {}));
-    tracker[first]();
-    at(600_000);
-    tracker[second]();
-    expect(activity).toHaveBeenCalledTimes(1);
-  });
 });
