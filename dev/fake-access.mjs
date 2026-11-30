@@ -1,5 +1,6 @@
 // Stands in for Cloudflare Access during local development, so the Worker keeps its one production path:
 // a token that verifies against the key set at TEAM_DOMAIN. Never imported by src/, never deployed.
+import { randomUUID } from "node:crypto";
 import http from "node:http";
 import net from "node:net";
 import { pathToFileURL } from "node:url";
@@ -11,7 +12,7 @@ const LOOPBACK = "127.0.0.1";
 const FIRST_PORT = 8788;
 const ISSUER = `http://${LOOPBACK}:${FIRST_PORT}`;
 const AUDIENCE = "local-dev";
-const KEY_ID = "fake-access";
+const KEY_ID_PREFIX = "fake-access";
 const CERTS_PATH = "/cdn-cgi/access/certs";
 const TOKEN_HEADER = "cf-access-jwt-assertion";
 const TOKEN_COOKIE = "CF_Authorization";
@@ -70,15 +71,24 @@ export function hostAllowed(hostHeader, boundAddresses) {
   return ["localhost", LOOPBACK, ...boundAddresses.map(boundName)].includes(name);
 }
 
-function signToken(privateKey, email) {
-  const now = Math.floor(Date.now() / 1000);
-  return new SignJWT({ email })
-    .setProtectedHeader({ alg: "RS256", kid: KEY_ID })
-    .setIssuer(ISSUER)
-    .setAudience(AUDIENCE)
-    .setIssuedAt(now)
-    .setExpirationTime(now + TOKEN_SECONDS)
-    .sign(privateKey);
+// A Worker still holding the last run's key set refetches only for a kid it has not seen, so each start gets its own.
+export async function createSigner() {
+  const kid = `${KEY_ID_PREFIX}-${randomUUID()}`;
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const jwk = await exportJWK(publicKey);
+  return {
+    certs: JSON.stringify({ keys: [{ ...jwk, kid, alg: "RS256", use: "sig" }] }),
+    sign(email) {
+      const now = Math.floor(Date.now() / 1000);
+      return new SignJWT({ email })
+        .setProtectedHeader({ alg: "RS256", kid })
+        .setIssuer(ISSUER)
+        .setAudience(AUDIENCE)
+        .setIssuedAt(now)
+        .setExpirationTime(now + TOKEN_SECONDS)
+        .sign(privateKey);
+    },
+  };
 }
 
 function withoutTokenCookie(cookie) {
@@ -186,22 +196,20 @@ function listen(address, port, email, sign, certs, bound) {
 
 async function main() {
   const { emails, host } = parseArgs(process.argv.slice(2));
-  const { publicKey, privateKey } = await generateKeyPair("RS256");
-  const jwk = await exportJWK(publicKey);
-  const certs = JSON.stringify({ keys: [{ ...jwk, kid: KEY_ID, alg: "RS256", use: "sig" }] });
+  const signer = await createSigner();
   // wrangler dev fetches the key set from the loopback issuer, so loopback stays bound even with --host.
   const addresses = host === null || host === LOOPBACK ? [LOOPBACK] : [LOOPBACK, host];
   emails.forEach((email, index) => {
     const port = FIRST_PORT + index;
-    const sign = () => signToken(privateKey, email);
-    for (const address of addresses) listen(address, port, email, sign, index === 0 ? certs : null, addresses);
+    const sign = () => signer.sign(email);
+    for (const address of addresses) listen(address, port, email, sign, index === 0 ? signer.certs : null, addresses);
   });
   if (addresses.length > 1) {
     console.log(`Also bound to ${host}: anyone on the local network can use those URLs while this runs.`);
   }
 }
 
-// Importing this file for its validation helpers must not start a listener.
+// Importing this file for its helpers must not start a listener.
 if (process.argv[1] !== undefined && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((error) => {
     console.error(error instanceof Error ? error.message : error);
