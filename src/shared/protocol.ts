@@ -1,6 +1,6 @@
 export type ErrorCode =
   | "unauthenticated" | "bad_origin" | "not_member" | "forbidden"
-  | "not_found" | "invalid" | "conflict" | "room_full";
+  | "not_found" | "invalid" | "conflict" | "rate_limited";
 export type ApiError = { error: ErrorCode; field?: string; username?: string };
 
 export type UserStatus = "invited" | "active" | "removed";
@@ -25,7 +25,7 @@ export type UsersResponse = { users: UserDto[] };
 export type InviteResponse = { user: UserDto; inviteLink: string };
 export type SummaryListResponse = { messages: MessageSummaryDto[]; more: boolean; unread: number };
 export type MessageListResponse = { messages: MessageDto[]; more: boolean };
-export type SendDirectBody = { to: number; code: string; text: string | null; device: string | null };
+export type SendDirectBody = { to: number; code: string; text: string | null; device: string | null; tx: string };
 
 export const PING = "ping";
 export const PONG = "pong";
@@ -34,6 +34,7 @@ export const MSG_MAX_BYTES = 8192;
 export const SYM_MAX_CHARS = 64;
 export const CLOSE_REMOVED = 4403;
 export const CLOSE_RATE = 4429;
+export const CLOSE_FULL = 4503;
 export const PAGE_SIZE = 50;
 
 export type RoomEntry = { c: string; u: number; d: string };
@@ -53,7 +54,7 @@ const TX_PATTERN = /^[a-z0-9]{8,16}$/;
 const SYMBOLS_PATTERN = /^[.\- /]+$/;
 const ERROR_CODES: ReadonlySet<string> = new Set<ErrorCode>([
   "unauthenticated", "bad_origin", "not_member", "forbidden",
-  "not_found", "invalid", "conflict", "room_full",
+  "not_found", "invalid", "conflict", "rate_limited",
 ]);
 const encoder = new TextEncoder();
 

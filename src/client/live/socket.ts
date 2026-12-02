@@ -1,11 +1,11 @@
-import { CLOSE_RATE, CLOSE_REMOVED, PING, PONG, parseServerFrame } from "../../shared/protocol";
+import { CLOSE_FULL, CLOSE_RATE, CLOSE_REMOVED, PING, PONG, parseServerFrame } from "../../shared/protocol";
 import type { ClientFrame, ServerFrame } from "../../shared/protocol";
 import type { Api } from "../net/api";
 import type { SocketLike, Transport } from "../net/transport";
 import { backoffDelay } from "./backoff";
 
 export type ConnState = "idle" | "connecting" | "connected" | "reconnecting" | "stopped";
-export type StopReason = "removed" | "rate" | "expired" | "not_member" | "failed";
+export type StopReason = "removed" | "rate" | "full" | "expired" | "not_member" | "failed";
 export type ConnStatus = { state: ConnState; retryInMs?: number; reason?: StopReason };
 export type RoomSocketDeps = {
   transport: Transport;
@@ -129,6 +129,7 @@ export function createRoomSocket(deps: RoomSocketDeps): RoomSocket {
     release();
     if (code === CLOSE_REMOVED) return stop("removed");
     if (code === CLOSE_RATE) return stop("rate");
+    if (code === CLOSE_FULL) return stop("full");
     failures = stable ? 1 : failures + 1;
     if (failures >= MAX_FAILURES) return stop("failed");
     // A refused upgrade has no close code, so only the API can tell a lost session from a bad network.
@@ -184,7 +185,7 @@ export function createRoomSocket(deps: RoomSocketDeps): RoomSocket {
       return true;
     },
     reconnect() {
-      if (state !== "stopped" || reason !== "failed") return;
+      if (state !== "stopped" || (reason !== "failed" && reason !== "full")) return;
       generation += 1;
       failures = 0;
       reason = null;

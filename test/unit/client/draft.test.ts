@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { StreamSymbol } from "../../../src/client/keying/decoder";
 import { Draft, type SkResult } from "../../../src/client/ui/draft";
+import { MAX_CODE_LENGTH, isValidCode } from "../../../src/shared/code";
 
 const SK = "...-.-";
 
@@ -17,6 +18,11 @@ function cwDraft(): Draft {
   const draft = new Draft({ streaming: false });
   draft.setMode("cw");
   return draft;
+}
+
+// The code a listener decodes from what was streamed: a space ends a glyph and / breaks a word.
+function heard(sent: string[]): string {
+  return sent.join("").replaceAll("/", " / ").split(/\s+/).filter((token) => token !== "").join(" ");
 }
 
 function streamingDraft(): { draft: Draft; sent: string[] } {
@@ -288,6 +294,65 @@ describe("the 500 glyph limit", () => {
     for (const ch of "<SK>") draft.typeChar(ch);
     expect(sent).toEqual(["/", `${SK} `]);
     expect(draft.message().code.slice(-10)).toBe(`. / ${SK}`);
+  });
+});
+
+describe("the server's code length limit", () => {
+  const DOLLAR = "...-..-";
+
+  it.each<[string, string, boolean]>([
+    ["399 $ words", `${"$ ".repeat(399)}<SK>`, true],
+    ["400 $ words", `${"$ ".repeat(400)}<SK>`, false],
+    ["499 $ in one word", `${"$".repeat(499)}<SK>`, true],
+  ])("ends typed text with %s only when the server accepts its code", (_name, raw, ends) => {
+    const draft = textDraft();
+    draft.setText(raw);
+    expect(draft.ended).toBe(ends);
+    expect(isValidCode(draft.message().code)).toBe(ends);
+  });
+
+  it("refuses the <SK> control on typed text with no room left for it", () => {
+    const draft = textDraft();
+    draft.setText("$ ".repeat(400));
+    expect(draft.tooLong()).toBe(true);
+    expect(draft.canEnd()).toBe(false);
+    expect(draft.pressSK()).toBe("limit");
+    draft.setText("$ ".repeat(399));
+    expect(draft.tooLong()).toBe(false);
+    expect(draft.pressSK()).toBe("ended");
+    expect(isValidCode(draft.message().code)).toBe(true);
+  });
+
+  it("refuses a streamed typed glyph only when it would leave no room for <SK>", () => {
+    const { draft, sent } = streamingDraft();
+    const typed = [..."$ ".repeat(400)].map((ch) => draft.typeChar(ch));
+    expect(typed).toContain("limit");
+    expect([..."<SK>"].map((ch) => draft.typeChar(ch))).toEqual(["pending", "pending", "pending", "ok"]);
+    const { code } = draft.message();
+    expect(draft.ended).toBe(true);
+    expect(isValidCode(code)).toBe(true);
+    expect(code.length + ` / ${DOLLAR}`.length).toBeGreaterThan(MAX_CODE_LENGTH);
+    expect(heard(sent)).toBe(code);
+  });
+
+  it.each<[string, string[]]>([
+    ["8-dit error signs in one word", Array<string>(500).fill("........")],
+    ["8-dit error signs as separate words", Array<string>(500).fill("........ /")],
+    ["50-dit runs without a letter pause", Array<string>(100).fill(".".repeat(50))],
+    ["one runaway glyph", [".".repeat(5000)]],
+  ])("ends keyed %s with a code the server accepts and streams only what it keeps", (_name, glyphs) => {
+    const { draft, sent } = streamingDraft();
+    draft.setMode("cw");
+    for (const glyph of glyphs) {
+      const [code = "", gap] = glyph.split(" ");
+      key(draft, code);
+      if (gap) draft.addSymbol("/");
+    }
+    key(draft, SK);
+    const { code } = draft.message();
+    expect(draft.ended).toBe(true);
+    expect(isValidCode(code)).toBe(true);
+    expect(heard(sent)).toBe(code);
   });
 });
 

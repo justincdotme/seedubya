@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 import type { RoomEntry, UserDto } from "../../../src/shared/protocol";
 import { createExpiry } from "../../../src/client/expiry";
 import {
-  awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute, needsUserReload,
-  openUnlessExpired, ROOM_HISTORY_START, roomRows, savedTransmission, stalePlayers, takeRoomPage, unmaskTargets, unseenScrollback, wantsOlderRoom,
+  awayMembers, cardStatus, codeToSymbols, connLabel, createOutbox, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute,
+  needsUserReload, openUnlessExpired, ROOM_HISTORY_START, roomRows, stalePlayers, takeRoomPage, unmaskTargets, unseenScrollback, wantsOlderRoom,
   type RoomHistory,
 } from "../../../src/client/views/live-model";
 
@@ -88,7 +88,11 @@ describe("connLabel", () => {
     { name: "rate limit has no reconnect control", status: { state: "stopped", reason: "rate" }, left: null, want: { text: "STOPPED: SENDING TOO FAST", reconnect: false } },
     { name: "session expired", status: { state: "stopped", reason: "expired" }, left: null, want: { text: "STOPPED: SESSION EXPIRED", reconnect: false } },
     { name: "not a member", status: { state: "stopped", reason: "not_member" }, left: null, want: { text: "STOPPED: NOT A MEMBER", reconnect: false } },
-    { name: "only a failed reconnect offers the control", status: { state: "stopped", reason: "failed" }, left: null, want: { text: "STOPPED: COULD NOT RECONNECT", reconnect: true } },
+    { name: "a failed reconnect offers the control", status: { state: "stopped", reason: "failed" }, left: null, want: { text: "STOPPED: COULD NOT RECONNECT", reconnect: true } },
+    {
+      name: "a full room says so and offers the control", status: { state: "stopped", reason: "full" }, left: null,
+      want: { text: "STOPPED: ROOM FULL. TRY AGAIN WHEN SOMEONE LEAVES", reconnect: true },
+    },
   ] as const)("$name", ({ status, left, want }) => {
     expect(connLabel(status, left)).toMatchObject(want);
   });
@@ -172,24 +176,36 @@ describe("unseenScrollback", () => {
   });
 });
 
-describe("savedTransmission", () => {
-  const ME = 7;
-  const SENT = { code: ".- / ...-.-", text: "A <SK>", sentAt: 1_000 };
-  const row = (id: number, over: Partial<{ from: number; code: string; text: string | null; createdAt: number }> = {}) => ({
-    id, from: { id: over.from ?? ME }, code: over.code ?? SENT.code, text: over.text === undefined ? SENT.text : over.text, createdAt: over.createdAt ?? 1_050,
+describe("outbox", () => {
+  const HI = { code: ".... .. / ...-.-", text: "HI <SK>" };
+  const counter = () => {
+    let n = 0;
+    return () => (n++ % 36) / 36;
+  };
+
+  it("keeps a sent frame pending until it is saved, so a reconnect sends the same tx again", () => {
+    const outbox = createOutbox(counter());
+    const sent = outbox.frame(HI, null);
+    expect(outbox.pending()).toEqual(sent);
+    outbox.saved();
+    expect(outbox.pending()).toBeNull();
   });
+
+  it("sends a streamed transmission under its open tx", () => {
+    expect(createOutbox(counter()).frame(HI, "k3f9a1b2c4d5")).toEqual({ t: "msg", tx: "k3f9a1b2c4d5", ...HI });
+  });
+
   it.each([
-    { name: "the saved copy of the transmission", messages: [row(412)], saved: [], want: 412 },
-    { name: "saved in the same millisecond as the send", messages: [row(412, { createdAt: 1_000 })], saved: [], want: 412 },
-    { name: "the same content from another member", messages: [row(412, { from: 9 })], saved: [], want: null },
-    { name: "different code", messages: [row(412, { code: ".- .- / ...-.-" })], saved: [], want: null },
-    { name: "keyed rather than typed, so no text", messages: [row(412, { text: null })], saved: [], want: null },
-    { name: "an identical message saved before the send", messages: [row(411, { createdAt: 999 })], saved: [], want: null },
-    { name: "an identical message already on a card", messages: [row(412)], saved: [412], want: null },
-    { name: "the oldest match after the send, when the member repeated it from another device", messages: [row(414, { createdAt: 1_400 }), row(413), row(411, { createdAt: 900 })], saved: [], want: 413 },
-    { name: "an empty page", messages: [], saved: [], want: null },
-  ])("$name", ({ messages, saved, want }) => {
-    expect(savedTransmission(messages, SENT, ME, new Set(saved))?.id ?? null).toBe(want);
+    { name: "an unchanged draft given back reuses its tx", saved: false, next: HI, same: true },
+    { name: "a draft edited after the give-back gets a new tx", saved: false, next: { code: "--. -- / ...-.-", text: "GM <SK>" }, same: false },
+    { name: "the same message after a saved one is a new transmission", saved: true, next: HI, same: false },
+  ])("$name", ({ saved, next, same }) => {
+    const outbox = createOutbox(counter());
+    const first = outbox.frame(HI, null);
+    if (saved) outbox.saved();
+    else outbox.giveBack();
+    expect(outbox.pending()).toBeNull();
+    expect(outbox.frame(next, null).tx === first.tx).toBe(same);
   });
 });
 

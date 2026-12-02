@@ -1,4 +1,5 @@
 import type { AppContext, View } from "./context";
+import { REQUEST_LIMIT_EVENT } from "./net/transport";
 import { parseRoute, type Route, type RouteName } from "./route";
 import type { Settings } from "./settings";
 import { clear, h, lamp, toast } from "./ui/dom";
@@ -106,6 +107,11 @@ export function createApp(ctx: AppContext): App {
     els.sysBanner.hidden = false;
   }
 
+  function showRequestLimit(): void {
+    clear(els.sysBanner).append(h("span", null, "THIS PAGE MADE TOO MANY REQUESTS. RELOAD TO CONTINUE."), reloadButton("RELOAD", "btn btn--ivory btn--small"));
+    els.sysBanner.hidden = false;
+  }
+
   function showNotInvited(username: string | null): void {
     if (notInvitedShown) return;
     notInvitedShown = true;
@@ -207,6 +213,7 @@ export function createApp(ctx: AppContext): App {
     expired: showExpired,
     notMember: showNotInvited,
     async boot() {
+      window.addEventListener(REQUEST_LIMIT_EVENT, showRequestLimit);
       document.addEventListener("pointerdown", () => {
         soundBanner.pointerDown();
         unlock();

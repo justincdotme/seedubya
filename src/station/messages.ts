@@ -2,6 +2,7 @@ import { checkMessage, codeToWords, glyphCount } from "../shared/code";
 import {
   MSG_MAX_BYTES,
   PAGE_SIZE,
+  isValidTx,
   type MessageDto,
   type MessageKind,
   type MessageSummaryDto,
@@ -34,6 +35,7 @@ export type NewMessage = {
   kind: MessageKind;
   content: Content;
   device: string | null;
+  tx: string | null;
   recipients: ReadonlyArray<{ userId: number; read: boolean }>;
 };
 
@@ -47,6 +49,12 @@ const ONE_MESSAGE = `
          u.email AS from_email, u.callsign AS from_callsign
   FROM messages m JOIN users u ON u.id = m.from_user
   WHERE m.id = ?`;
+
+const BY_TX = `
+  SELECT m.id, m.from_user, m.kind, m.code, m.text, m.device, m.created_at,
+         u.email AS from_email, u.callsign AS from_callsign
+  FROM messages m JOIN users u ON u.id = m.from_user
+  WHERE m.from_user = ? AND m.tx = ?`;
 
 const INBOX_PAGE = `
   SELECT m.id, m.from_user, m.kind, m.code, m.text, m.device, m.created_at,
@@ -99,13 +107,14 @@ export function checkContent(code: unknown, text: unknown): ContentCheck {
 export function storeMessage(sql: SqlStorage, message: NewMessage, now: number): number {
   const { id } = sql
     .exec<{ id: number }>(
-      "INSERT INTO messages (from_user, kind, code, text, device, created_at) VALUES (?, ?, ?, ?, ?, ?) RETURNING id",
+      "INSERT INTO messages (from_user, kind, code, text, device, created_at, tx) VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING id",
       message.from,
       message.kind,
       message.content.code,
       message.content.text,
       message.device,
       now,
+      message.tx,
     )
     .one();
   for (const recipient of message.recipients) {
@@ -119,7 +128,16 @@ export function storeMessage(sql: SqlStorage, message: NewMessage, now: number):
   return id;
 }
 
+// A tx the sender already used names a send whose answer was lost, so the retry gets that message back.
+export function findByTx(sql: SqlStorage, from: number, tx: string): MessageRow | null {
+  return sql.exec<MessageRow>(BY_TX, from, tx).toArray()[0] ?? null;
+}
+
 export function sendDirect(sql: SqlStorage, caller: UserRow, body: unknown, now: number): ApiResult {
+  const tx = bodyField(body, "tx");
+  if (!isValidTx(tx)) return apiError(400, "invalid", { field: "tx" });
+  const saved = findByTx(sql, caller.id, tx);
+  if (saved !== null) return { status: 201, body: { message: toMessageDto(sql, saved, caller.id) } };
   const to = bodyField(body, "to");
   const recipient = typeof to === "number" && Number.isSafeInteger(to) ? findUserById(sql, to) : null;
   if (recipient === null || recipient.status !== "active") return apiError(400, "invalid", { field: "to" });
@@ -134,6 +152,7 @@ export function sendDirect(sql: SqlStorage, caller: UserRow, body: unknown, now:
       kind: "direct",
       content: check.content,
       device: device.value,
+      tx,
       recipients: [{ userId: recipient.id, read: false }],
     },
     now,
@@ -242,6 +261,7 @@ export function storeRoomMessage(
   sender: UserRow,
   content: Content,
   device: string | null,
+  tx: string,
   present: ReadonlySet<number>,
   now: number,
 ): number {
@@ -255,6 +275,7 @@ export function storeRoomMessage(
       kind: "room",
       content,
       device,
+      tx,
       recipients: others.map(({ id }) => ({ userId: id, read: present.has(id) })),
     },
     now,

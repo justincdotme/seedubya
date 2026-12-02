@@ -1,6 +1,6 @@
 import { CHAR_TO_CODE, MAX_GLYPHS, parseText, prosignCode } from "../../shared/morse";
 import type { Glyph, ParseError, ParseResult, Words } from "../../shared/morse";
-import { SK_CODE, endsWithSK, glyphCount, readGlyph, wordsToCode, wordsToText } from "../../shared/code";
+import { MAX_CODE_LENGTH, SK_CODE, endsWithSK, glyphCount, readGlyph, wordsToCode, wordsToText } from "../../shared/code";
 import type { StreamSymbol } from "../keying/decoder";
 import type { InputMode } from "../settings";
 
@@ -17,6 +17,10 @@ const SK_TEXT = "<SK>";
 const QUESTION_CODE = CHAR_TO_CODE["?"];
 const OPEN_PROSIGN = /<([A-Za-z]*)$/;
 const TRAILING_SPACE = /\s$/;
+const GLYPH_GAP = " ";
+const WORD_GAP = " / ";
+// The <SK> control always starts a new word, so every glyph before it leaves room for " / ...-.-".
+const SK_ROOM = `${WORD_GAP}${SK_CODE}`.length;
 
 function isTrailingOpenProsign(text: string, error: ParseError): boolean {
   return error.reason === "prosign_unclosed" && /^<\S*$/.test(text.slice(error.index));
@@ -86,13 +90,19 @@ export class Draft {
     return glyphCount(this.words);
   }
 
+  // Only text typed into the box can outgrow the code limit; keyed and streamed input stop short of it.
+  tooLong(): boolean {
+    return !this.isEnded && !this.skFits();
+  }
+
   canEnd(): boolean {
     const count = this.count();
     return (
       !this.isEnded &&
       this.validationErrors().length === 0 &&
       (count > 0 || this.pendingCode !== "") &&
-      count < MAX_GLYPHS
+      count < MAX_GLYPHS &&
+      this.skFits()
     );
   }
 
@@ -124,7 +134,12 @@ export class Draft {
   setText(raw: string): void {
     if (this.options.streaming || this.isEnded || this.currentMode !== "text") return;
     this.setTyped(raw);
-    if (endsWithSK(this.parsed.words) && this.count() > 1 && this.validationErrors().length === 0) {
+    if (
+      endsWithSK(this.parsed.words) &&
+      this.count() > 1 &&
+      this.validationErrors().length === 0 &&
+      this.codeLength() <= MAX_CODE_LENGTH
+    ) {
       this.isEnded = true;
     }
     this.changed();
@@ -157,8 +172,10 @@ export class Draft {
   addSymbol(symbol: StreamSymbol): void {
     if (this.currentMode !== "cw" || this.isEnded) return;
     if (symbol === "." || symbol === "-") {
-      // At 499 glyphs only <SK> may follow, so its symbols wait until the glyph is known.
-      if (this.pendingCode === "") this.pendingSent = this.count() < MAX_GLYPHS - 1;
+      // Where only <SK> may follow, its symbols wait until the glyph is known: at 499 glyphs, or with no room left for a whole <SK>.
+      if (this.pendingCode === "") this.pendingSent = this.count() < MAX_GLYPHS - 1 && this.glyphRoom() >= SK_CODE.length;
+      // Listeners hear a sent glyph as it is keyed, so symbols past the room are dropped rather than refusing a glyph they heard.
+      if (this.pendingSent && this.pendingCode.length >= this.glyphRoom()) return;
       this.pendingCode += symbol;
       if (this.pendingSent) this.send(symbol);
     } else {
@@ -197,7 +214,7 @@ export class Draft {
       return "invalid";
     }
     const count = this.count();
-    if (count === 0 || count >= MAX_GLYPHS) {
+    if (count === 0 || count >= MAX_GLYPHS || !this.skFits()) {
       // Nothing ends, but a pending glyph or an open prosign may have been dropped on the way here.
       if (this.typed !== typed || this.pendingCode !== pending) this.changed();
       return count === 0 ? "empty" : "limit";
@@ -254,6 +271,26 @@ export class Draft {
 
   private validationErrors(): ParseError[] {
     return this.parsed.errors.filter((error) => error.reason !== "empty");
+  }
+
+  private codeLength(): number {
+    return wordsToCode(this.words).length;
+  }
+
+  private skFits(): boolean {
+    return this.codeLength() + SK_ROOM <= MAX_CODE_LENGTH;
+  }
+
+  // The code length once a keyed glyph joins the draft, where it either continues the open word or starts a new one.
+  private keyedLength(code: string): number {
+    const current = this.codeLength();
+    if (current === 0) return code.length;
+    return current + (this.wordOpen() ? GLYPH_GAP : WORD_GAP).length + code.length;
+  }
+
+  // The longest keyed glyph that still leaves room for <SK>.
+  private glyphRoom(): number {
+    return MAX_CODE_LENGTH - SK_ROOM - this.keyedLength("");
   }
 
   private hasKeyed(): boolean {
@@ -314,8 +351,9 @@ export class Draft {
 
   private keyedFits(code: string): boolean {
     const count = this.count();
-    if (code !== SK_CODE) return count < MAX_GLYPHS - 1;
-    return count > 0 && count < MAX_GLYPHS && this.validationErrors().length === 0;
+    const length = this.keyedLength(code);
+    if (code !== SK_CODE) return count < MAX_GLYPHS - 1 && length + SK_ROOM <= MAX_CODE_LENGTH;
+    return count > 0 && count < MAX_GLYPHS && length <= MAX_CODE_LENGTH && this.validationErrors().length === 0;
   }
 
   private finishPending(): void {
@@ -334,17 +372,18 @@ export class Draft {
     if (code === SK_CODE) this.isEnded = true;
   }
 
-  private typedVerdict(code: string): TypedResult {
+  private typedVerdict(chars: string, code: string): TypedResult {
     const count = this.count();
+    const length = wordsToCode(parseText(this.typed + chars).words).length;
     if (code === SK_CODE) {
       if (count === 0) return "unsupported";
-      return count >= MAX_GLYPHS ? "limit" : "ok";
+      return count >= MAX_GLYPHS || length > MAX_CODE_LENGTH ? "limit" : "ok";
     }
-    return count >= MAX_GLYPHS - 1 ? "limit" : "ok";
+    return count >= MAX_GLYPHS - 1 || length + SK_ROOM > MAX_CODE_LENGTH ? "limit" : "ok";
   }
 
   private acceptTyped(chars: string, code: string): TypedResult {
-    const verdict = this.typedVerdict(code);
+    const verdict = this.typedVerdict(chars, code);
     if (verdict !== "ok") {
       this.dropOpenProsign();
       this.changed();

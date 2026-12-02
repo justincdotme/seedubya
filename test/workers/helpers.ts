@@ -3,7 +3,7 @@ import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from "jose";
 import type { StationApi } from "../../src/station/station";
 import { createWorker } from "../../src/worker/app";
 import type { ApiResult } from "../../src/worker/router";
-import { runInDurableObject } from "cloudflare:test";
+import { evictDurableObject, runInDurableObject } from "cloudflare:test";
 import type { InviteResponse, MeResponse, UserDto } from "../../src/shared/protocol";
 import { parseServerFrame, type ServerFrame } from "../../src/shared/protocol";
 
@@ -168,12 +168,14 @@ export function inStation<T>(work: (sql: SqlStorage) => T): Promise<T> {
 }
 
 // Tests share one named Station, so each starts from empty tables instead of relying on storage isolation.
+// Eviction also drops the rate limits held in memory, as a wake from hibernation does, since user ids repeat across tests.
 export async function resetStation(): Promise<void> {
   await inStation((sql) => {
     sql.exec("DELETE FROM message_recipients");
     sql.exec("DELETE FROM messages");
     sql.exec("DELETE FROM users");
   });
+  await evictDurableObject(stationStub());
 }
 
 type FrameType = ServerFrame["t"];

@@ -11,6 +11,9 @@ export type Transport = {
   connect(path: string): SocketLike;
 };
 
+// The real transport sits behind an alias the mock replaces, so it tells the app about its tripped request guard through window.
+export const REQUEST_LIMIT_EVENT = "seedubya:request-limit";
+
 // Access can answer an expired session with an HTML login page, which must not throw.
 export function parseBody(text: string): unknown {
   if (text.trim() === "") return null;

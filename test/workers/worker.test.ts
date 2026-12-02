@@ -80,10 +80,23 @@ describe("authentication", () => {
 
   it.each([
     { name: "APP_ORIGINS", value: "" },
+    { name: "APP_ORIGINS", value: "," },
+    { name: "APP_ORIGINS", value: " , " },
+    { name: "APP_ORIGINS", value: "https://cw.example.com/" },
+    { name: "APP_ORIGINS", value: "cw.example.com" },
+    { name: "APP_ORIGINS", value: "https://cw.example.com/path" },
+    { name: "APP_ORIGINS", value: "https://cw.example.com,,http://localhost:8788" },
+    { name: "APP_ORIGINS", value: "https://cw.example.com," },
     { name: "TEAM_DOMAIN", value: "" },
     { name: "TEAM_DOMAIN", value: "not a url" },
+    { name: "TEAM_DOMAIN", value: "https://access.example.com/" },
+    { name: "TEAM_DOMAIN", value: "https://access.example.com/path" },
     { name: "POLICY_AUD", value: "" },
+    { name: "POLICY_AUD", value: "test aud" },
     { name: "ADMIN_EMAILS", value: "" },
+    { name: "ADMIN_EMAILS", value: "not-an-email" },
+    { name: "ADMIN_EMAILS", value: "you@example.com,not-an-email" },
+    { name: "ADMIN_EMAILS", value: "you@example.com," },
     { name: "ONLINE_TIMEOUT_MINUTES", value: "" },
     { name: "ONLINE_TIMEOUT_MINUTES", value: "ten" },
     { name: "ROOM_HISTORY_MAX", value: undefined },
@@ -99,6 +112,15 @@ describe("authentication", () => {
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ error: "unauthenticated" });
     expect(f.assets.seen).toEqual([]);
+  });
+
+  it("accepts a write under several spaced origins and the local development team domain", async () => {
+    const f = fakes();
+    const teamDomain = "http://127.0.0.1:8788";
+    const overrides = { APP_ORIGINS: "http://localhost:8788, https://cw.example.com", TEAM_DOMAIN: teamDomain };
+    const response = await dispatch("/api/activity", { method: "POST", token: await token({ issuer: teamDomain }) }, f, overrides);
+    expect(response.status).toBe(200);
+    expect(f.station.calls).toEqual([{ method: "activity", args: [EMAIL] }]);
   });
 });
 

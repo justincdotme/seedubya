@@ -312,10 +312,11 @@ describe("createRoomSocket", () => {
     expect(h.status()).toEqual({ state: "stopped", reason: "removed" });
   });
 
-  it.each<[number, StopReason]>([
-    [4403, "removed"],
-    [4429, "rate"],
-  ])("stops for good on close code %i", (code, reason) => {
+  it.each<[number, StopReason, number]>([
+    [4403, "removed", 1],
+    [4429, "rate", 1],
+    [4503, "full", 2],
+  ])("stops without retrying on close code %i (%s); sockets after reconnect: %i", (code, reason, afterReconnect) => {
     const h = setup();
     h.room.open();
     h.last().accept();
@@ -323,7 +324,7 @@ describe("createRoomSocket", () => {
     expect(h.status()).toEqual({ state: "stopped", reason });
     expect(h.clock.pending()).toBe(0);
     h.room.reconnect();
-    expect(h.sockets).toHaveLength(1);
+    expect(h.sockets).toHaveLength(afterReconnect);
   });
 
   it("stops after 20 failed attempts and only then lets reconnect start over", () => {

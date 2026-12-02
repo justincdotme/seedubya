@@ -1,7 +1,8 @@
 import { codeToWords } from "../../shared/code";
-import type { RoomEntry, UserDto } from "../../shared/protocol";
+import type { MsgFrame, RoomEntry, UserDto } from "../../shared/protocol";
 import type { SessionEnd } from "../expiry";
 import type { ConnStatus, StopReason } from "../live/socket";
+import { resendTx } from "../live/transmissions";
 
 // A preview-on transmission arrives whole; it is fed to the sender's player as if it had been streamed.
 export function codeToSymbols(code: string): string {
@@ -94,16 +95,34 @@ export function unseenScrollback<M extends { id: number }>(messages: readonly M[
   return messages.filter((m) => !savedIds.has(m.id));
 }
 
-export type SentTransmission = { code: string; text: string | null; sentAt: number };
-type SavedRow = { id: number; from: { id: number }; code: string; text: string | null; createdAt: number };
+export type Outbox = {
+  pending(): MsgFrame | null;
+  frame(message: { code: string; text: string | null }, openTx: string | null): MsgFrame;
+  saved(): void;
+  giveBack(): void;
+};
 
-// A saved message carries no tx, so the copy of a transmission whose echo was lost is found by sender, content and time.
-// Pages list the newest first, and the oldest match is the one this send produced rather than a later repeat.
-export function savedTransmission<M extends SavedRow>(messages: readonly M[], sent: SentTransmission, meId: number, savedIds: ReadonlySet<number>): M | null {
-  const matches = unseenScrollback(messages, savedIds).filter(
-    (m) => m.from.id === meId && m.code === sent.code && m.text === sent.text && m.createdAt >= sent.sentAt,
-  );
-  return matches[matches.length - 1] ?? null;
+// A msg frame stays pending until the room echoes or refuses it, so a reconnect can send it again under the same tx.
+// A streamed transmission keeps its open tx; a given-back preview draft keeps its tx only while its message is unchanged.
+export function createOutbox(random: () => number): Outbox {
+  let pending: MsgFrame | null = null;
+  let kept: MsgFrame | null = null;
+  return {
+    pending: () => pending,
+    frame(message, openTx) {
+      const tx = openTx ?? resendTx(kept, { code: message.code, text: message.text }, random);
+      pending = { t: "msg", tx, code: message.code, text: message.text };
+      return pending;
+    },
+    saved() {
+      pending = null;
+      kept = null;
+    },
+    giveBack() {
+      kept = pending ?? kept;
+      pending = null;
+    },
+  };
 }
 
 export type RoomHistory ={ before: number | null; more: boolean; loaded: number; loading: boolean; failed: boolean };
@@ -141,10 +160,11 @@ export function needsUserReload(room: readonly RoomEntry[], users: readonly User
 
 export type ConnLabel = { lamp: "green" | "amber" | "red"; blink: boolean; text: string; reconnect: boolean };
 
-// A full room refuses the upgrade like a network fault, so the failed stop names no cause.
+// A refused upgrade looks like a network fault, so the failed stop names no cause.
 const STOP_TEXT: Record<StopReason, string> = {
   removed: "STOPPED: REMOVED FROM THE GROUP",
   rate: "STOPPED: SENDING TOO FAST",
+  full: "STOPPED: ROOM FULL. TRY AGAIN WHEN SOMEONE LEAVES",
   expired: "STOPPED: SESSION EXPIRED",
   not_member: "STOPPED: NOT A MEMBER",
   failed: "STOPPED: COULD NOT RECONNECT",
@@ -164,7 +184,7 @@ export function connLabel(status: ConnStatus, msLeft: number | null): ConnLabel 
       };
     case "stopped": {
       const reason = status.reason ?? "failed";
-      return { lamp: "red", blink: false, text: STOP_TEXT[reason], reconnect: reason === "failed" };
+      return { lamp: "red", blink: false, text: STOP_TEXT[reason], reconnect: reason === "failed" || reason === "full" };
     }
   }
 }

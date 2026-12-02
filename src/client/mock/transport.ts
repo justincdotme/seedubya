@@ -1,7 +1,7 @@
 import { checkMessage, codeToWords, glyphCount, wordsToCode } from "../../shared/code";
 import { parseText } from "../../shared/morse";
 import {
-  PAGE_SIZE, PING, PONG, parseClientFrame,
+  PAGE_SIZE, PING, PONG, isValidTx, parseClientFrame,
   type ErrorCode, type MessageDto, type MessageKind, type MessageSummaryDto, type RoomEntry,
   type SenderDto, type ServerFrame, type UserDto, type UserStatus,
 } from "../../shared/protocol";
@@ -26,7 +26,9 @@ const INVITE_LINK = "https://cw.example.com/";
 const SIM_REPLIES = ["R R TU <SK>", "FB OM GM <SK>", "UR RST 5NN <SK>", "TNX 73 <SK>"];
 
 type UserRow = { id: number; username: string; callsign: string | null; status: UserStatus; lastActiveAt: number | null };
-type MessageRow = { id: number; kind: MessageKind; fromUser: number; device: string | null; createdAt: number; code: string; text: string | null };
+type MessageRow = {
+  id: number; kind: MessageKind; fromUser: number; device: string | null; createdAt: number; code: string; text: string | null; tx?: string;
+};
 type RecipientRow = { messageId: number; userId: number; readAt: number | null; firstUnmaskedAt: number | null };
 type MockSocket = SocketLike & { conn: string; device: string; open: boolean; closed: boolean };
 type Target = { id: number; read: boolean };
@@ -90,6 +92,7 @@ let connSeq = 0;
 let simReplyIndex = 0;
 let simTxSeq = 0;
 const sockets = new Set<MockSocket>();
+const dropped = new Set<string>();
 const virtualRoom: RoomEntry[] = [{ c: SIM_CONN, u: SIM, d: "Shack" }, { c: "laptop1", u: ME, d: "Laptop" }];
 
 const user = (id: number): UserRow | null => users.find((u) => u.id === id) ?? null;
@@ -116,6 +119,7 @@ const touch = (id: number): void => {
 const recFor = (messageId: number, userId: number): RecipientRow | null =>
   recipients.find((r) => r.messageId === messageId && r.userId === userId) ?? null;
 const recsOf = (messageId: number): RecipientRow[] => recipients.filter((r) => r.messageId === messageId);
+const sentWithTx = (tx: string): MessageRow | null => messages.find((m) => m.fromUser === ME && m.tx === tx) ?? null;
 
 function messageJson(m: MessageRow): MessageDto {
   const mine = recFor(m.id, ME);
@@ -150,8 +154,10 @@ function page<T>(rows: MessageRow[], before: number | null, map: (m: MessageRow)
   return { messages: older.slice(0, PAGE_SIZE).map(map), more: older.length > PAGE_SIZE };
 }
 
-function storeMessage(kind: MessageKind, fromUser: number, device: string | null, code: string, text: string | null, to: Target[]): MessageRow {
-  const row: MessageRow = { id: nextId++, kind, fromUser, device, createdAt: now(), code, text };
+function storeMessage(
+  kind: MessageKind, fromUser: number, device: string | null, code: string, text: string | null, to: Target[], tx?: string,
+): MessageRow {
+  const row: MessageRow = { id: nextId++, kind, fromUser, device, createdAt: now(), code, text, tx };
   messages.push(row);
   for (const t of to) recipients.push({ messageId: row.id, userId: t.id, readAt: t.read ? now() : null, firstUnmaskedAt: null });
   return row;
@@ -277,6 +283,10 @@ async function request(method: string, path: string, body?: unknown): Promise<Ra
     return fail(400, "invalid", { field: "box" });
   }
   if (method === "POST" && p === "/api/messages") {
+    const tx = input["tx"];
+    if (!isValidTx(tx)) return fail(400, "invalid", { field: "tx" });
+    const saved = sentWithTx(tx);
+    if (saved) return reply(201, { message: messageJson(saved) });
     const to = user(Number(input["to"]));
     if (!to || to.status !== "active") return fail(400, "invalid", { field: "to" });
     const text = blankToNull(input["text"]);
@@ -284,7 +294,7 @@ async function request(method: string, path: string, body?: unknown): Promise<Ra
     if (!check.ok) return fail(400, "invalid", { field: check.field });
     const device = parseNickname(blankToNull(input["device"]));
     if (!device.ok) return fail(400, "invalid", { field: "device" });
-    const row = storeMessage("direct", ME, device.value, String(input["code"]), typeof text === "string" ? text : null, [{ id: to.id, read: false }]);
+    const row = storeMessage("direct", ME, device.value, String(input["code"]), typeof text === "string" ? text : null, [{ id: to.id, read: false }], tx);
     if (to.id === SIM) simDirectReply();
     return reply(201, { message: messageJson(row) });
   }
@@ -328,15 +338,21 @@ function receive(s: MockSocket, data: string): void {
     broadcast({ t: "sym", c: s.conn, from: ME, d: s.device, tx: frame.tx, s: frame.s }, s);
     return;
   }
+  const saved = sentWithTx(frame.tx);
+  if (saved) {
+    deliver(s, { t: "msg", c: s.conn, from: ME, d: saved.device ?? "", tx: frame.tx, id: saved.id, code: saved.code, text: saved.text, at: saved.createdAt });
+    return;
+  }
   const check = checkMessage(frame.code, frame.text);
   if (!check.ok) {
     deliver(s, { t: "err", tx: frame.tx, error: "invalid", field: check.field });
     return;
   }
-  // drop=unsaved or drop=saved in the hash drops the socket before its msg echo, without or after saving it.
-  const drop = /[?&]drop=(unsaved|saved)/.exec(location.hash)?.[1];
+  // drop=unsaved or drop=saved in the hash drops the socket before the first echo of each tx, without or after saving it.
+  const drop = dropped.has(frame.tx) ? undefined : /[?&]drop=(unsaved|saved)/.exec(location.hash)?.[1];
+  if (drop !== undefined) dropped.add(frame.tx);
   if (drop === "unsaved") return shut(s, 1006);
-  const row = storeMessage("room", ME, s.device || null, frame.code, frame.text, roomTargets(ME));
+  const row = storeMessage("room", ME, s.device || null, frame.code, frame.text, roomTargets(ME), frame.tx);
   if (drop === "saved") return shut(s, 1006);
   broadcast({ t: "msg", c: s.conn, from: ME, d: s.device, tx: frame.tx, id: row.id, code: row.code, text: row.text, at: row.createdAt });
   simTransmit(nextReply(), 1800);

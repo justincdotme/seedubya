@@ -1,8 +1,9 @@
 import type { InputMode } from "../settings";
 import type { Words } from "../../shared/morse";
-import type { MessageDto, MessageSummaryDto, UserDto } from "../../shared/protocol";
+import type { MessageDto, MessageSummaryDto, SendDirectBody, UserDto } from "../../shared/protocol";
 import { formatTime } from "../clock";
 import type { AppContext, View } from "../context";
+import { resendTx } from "../live/transmissions";
 import type { ApiFailure } from "../net/api";
 import type { Route } from "../route";
 import type { ListBox } from "../store";
@@ -348,6 +349,8 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
     }
     inner.append(h("label", { class: "to-field" }, h("b", null, "TO"), sel));
 
+    // A failed send may still have been saved, so its retry carries the same tx and the server answers with that copy.
+    let attempt: SendDirectBody | null = null;
     // onEnd fires once per draft, so a second send cannot start before sendFailed or sendSucceeded.
     const send = async (message: { code: string; text: string | null }): Promise<void> => {
       const recipient = chosenRecipient(sel.value, store.state.users);
@@ -359,12 +362,15 @@ export function mountMessages(root: HTMLElement, route: Route, ctx: AppContext):
         return;
       }
       const nick = ctx.settings.get().deviceNickname;
-      const res = await api.send({ to: recipient, code: message.code, text: message.text, device: nick === "" ? null : nick });
+      const tx = resendTx(attempt, { to: recipient, code: message.code, text: message.text }, Math.random);
+      attempt = { to: recipient, code: message.code, text: message.text, device: nick === "" ? null : nick, tx };
+      const res = await api.send(attempt);
       if (destroyed || !composer) return;
       if (!res.ok) {
         composer.sendFailed(sendFailureText(res));
         return;
       }
+      attempt = null;
       const u = store.userById(recipient);
       toast(`SENT TO ${u ? u.callsign ?? u.username : "RECIPIENT"}`);
       composer.sendSucceeded();

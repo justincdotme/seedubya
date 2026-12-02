@@ -96,7 +96,7 @@ Access handles login. The app has no login code; it verifies the token Access at
    ROOM_HISTORY_MAX=200
    ```
 
-   `.env.production` is ignored by git and must never be committed. The first origin in `APP_ORIGINS` is the link the app puts in invites.
+   `.env.production` is ignored by git and must never be committed. The first origin in `APP_ORIGINS` is the link the app puts in invites. Write each origin and `TEAM_DOMAIN` as `https://host` in lowercase with no path or trailing slash. If any of the six values is missing or malformed, including one invalid admin email, every request answers 403.
 
 2. Build and deploy:
 
@@ -164,12 +164,14 @@ Normal use is far below these. Loading the app costs about 8 Worker requests (th
 
 When a limit is hit, requests fail with errors until 00:00 UTC. Nothing is charged. In the app, a failed call shows an inline error with a retry control, and the live room retries its connection with growing delays and stops after 20 failed attempts with a manual reconnect control.
 
+Three guards keep a client bug from spending the day's allowance. The Station allows each member a burst of 1,000 live room frames, enough for a pasted message, refilled at 30 a second, and closes the connection that goes past it. It saves at most one room message per member every 5 seconds. The page stops making API calls after 300 in one minute and asks for a reload.
+
 ## Known limits
 
 - **iPhone ringer switch.** With the ringer switch set to silent, an iPhone may play no Web Audio sound. Turn the ringer on to hear Morse.
 - **An open live room connection outlives an expired session.** The token is checked when the connection opens, so it stays open until it closes, even after the Access session ends. Removing a member closes their connections at once.
 - **Settings are per device.** Speeds, tone, key binding, keying values, display choices and the device nickname are kept in the browser. Another browser, a private window or clearing site data starts from the defaults.
-- **The live room holds 16 connections**, at most 3 per member. A connection beyond that is refused as full.
+- **The live room holds 16 connections**, at most 3 per member. A connection beyond that is closed with a room-full code, and the app says the room is full.
 - **The live room feed loads at most `ROOM_HISTORY_MAX` saved messages**, scrolling up included. Older room messages are still in Inbox and Sent.
 - One live room for everyone. Messages cannot be edited or deleted, and there are no push notifications.
 

@@ -13,9 +13,9 @@ import { GLYPH, clear, dot, glyphCell, h, highlighter, lamp, renderCells, render
 import { play, stopPlayback } from "../ui/play";
 import { messageWords, senderLabel } from "../ui/view-model";
 import {
-  awayMembers, cardStatus, codeToSymbols, connLabel, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute, needsUserReload,
-  openUnlessExpired, ROOM_HISTORY_START, roomRows, savedTransmission, stalePlayers, takeRoomPage, unseenScrollback, wantsOlderRoom,
-  type CardStatus, type RevealQueue, type RoomHistory, type SenderCard, type SentTransmission, type UnmaskCandidate,
+  awayMembers, cardStatus, codeToSymbols, connLabel, createOutbox, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute,
+  needsUserReload, openUnlessExpired, ROOM_HISTORY_START, roomRows, stalePlayers, takeRoomPage, unseenScrollback, wantsOlderRoom,
+  type CardStatus, type RevealQueue, type RoomHistory, type SenderCard, type UnmaskCandidate,
 } from "./live-model";
 
 type CardInit = { key: string; conn: string; from: number; device: string; mine: boolean; recipient: boolean };
@@ -205,10 +205,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   let streaming = !s0.livePreview;
   let myTx: string | null = null;
   let myCard: TxCard | null = null;
-  let awaitingEcho = false;
-  let lastSent: SentTransmission | null = null;
-  let echoLost = false;
-  let checkingLost = false;
+  const outbox = createOutbox(Math.random);
   const cards = new Map<string, TxCard>();
   const players = new Map<string, { player: SymbolPlayer; queue: RevealQueue }>();
   const unmask = createUnmaskLedger();
@@ -354,11 +351,9 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
     endDeparted();
   }
 
-  // A preview-on transmission has no card yet, so a give-back also drops its tx and the next <SK> starts afresh.
+  // A preview-on transmission has no card yet, so a give-back drops its open tx and only the outbox remembers it.
   function giveBack(text: string): void {
-    awaitingEcho = false;
-    lastSent = null;
-    echoLost = false;
+    outbox.giveBack();
     if (myCard === null) myTx = null;
     composer.sendFailed(text);
     updateTx();
@@ -372,35 +367,10 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   }
 
   function ownSaved(): void {
-    awaitingEcho = false;
-    lastSent = null;
-    echoLost = false;
+    outbox.saved();
     myTx = null;
     myCard = null;
     composer.sendSucceeded();
-  }
-
-  // The room may have saved the transmission before the socket dropped, and a give-back would let a second <SK> store it twice.
-  async function confirmLostEcho(): Promise<void> {
-    const sent = lastSent;
-    if (checkingLost || sent === null) return;
-    checkingLost = true;
-    const res = await api.room();
-    checkingLost = false;
-    if (destroyed || !echoLost || lastSent !== sent) return;
-    const saved = res.ok ? savedTransmission(res.body.messages, sent, me.id, savedIds()) : null;
-    if (saved === null) {
-      giveBack(res.ok
-        ? "The room did not save this transmission before the connection dropped. Press <SK> again."
-        : "The connection dropped before the room confirmed this transmission. Press <SK> again once connected.");
-      return;
-    }
-    const key = txKey("saved", String(saved.id));
-    saveMine(myCard, { key, conn: "saved", from: me.id, device: saved.device ?? "", mine: true, recipient: false },
-      saved.id, saved.createdAt, messageWords(saved.code, saved.text));
-    ownSaved();
-    updateTx();
-    renderRoster();
   }
 
   function onFrame(f: ServerFrame): void {
@@ -408,6 +378,9 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
     if (f.t === "hello") {
       self = f.self;
       setRoom(f.room);
+      // The echo may have gone down with the old socket; the room answers a tx it already saved rather than saving it twice.
+      const unconfirmed = outbox.pending();
+      if (unconfirmed !== null) socket.send(unconfirmed);
     } else if (f.t === "room") {
       setRoom(f.room);
     } else if (f.t === "sym") {
@@ -436,12 +409,14 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       revealText();
       updateTx();
       renderRoster();
-    } else if (f.t === "err" && f.tx === myTx && awaitingEcho) {
-      giveBack(`The room refused this transmission (${f.field ?? f.error}). Fix it, then press <SK> again.`);
+    } else if (f.t === "err" && f.tx === outbox.pending()?.tx) {
+      giveBack(f.error === "rate_limited"
+        ? "Wait a few seconds before sending again."
+        : `The room refused this transmission (${f.field ?? f.error}). Fix it, then press <SK> again.`);
     }
   }
 
-  const previewLocked = (): boolean => composer.hasContent() || myTx !== null || awaitingEcho;
+  const previewLocked = (): boolean => composer.hasContent() || myTx !== null || outbox.pending() !== null;
   ctx.previewLock.set(previewLocked);
   const previewTog = toggle("PREVIEW", s0.livePreview, (v) => {
     if (previewLocked()) {
@@ -473,17 +448,15 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   }
 
   function endTransmission(message: { code: string; text: string | null }): void {
-    const tx = myTx ?? newTx(Math.random);
-    if (!socket.send({ t: "msg", tx, code: message.code, text: message.text })) {
+    const frame = outbox.frame(message, myTx);
+    myTx = frame.tx;
+    if (!socket.send(frame)) {
       // Deferred so the key press that ended the draft registers first and the give-back's decoder reset clears it.
       queueMicrotask(() => {
-        if (!destroyed) giveBack("Not connected. Your transmission is kept; press <SK> again once connected.");
+        if (!destroyed && outbox.pending() === frame) giveBack("Not connected. Your transmission is kept; press <SK> again once connected.");
       });
       return;
     }
-    myTx = tx;
-    awaitingEcho = true;
-    lastSent = { code: message.code, text: message.text, sentAt: ctx.now() };
     updateTx();
   }
 
@@ -510,7 +483,7 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
   }
 
   function updateTx(): void {
-    openLine.hidden = myTx === null || awaitingEcho;
+    openLine.hidden = myTx === null || outbox.pending() !== null;
     layoutTx();
   }
 
@@ -570,9 +543,10 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
       }, 500);
     }
     const connected = next.state === "connected";
-    if (!connected && awaitingEcho) echoLost = true;
-    // A stopped socket never reconnects, so the check runs at once and a failure hands the draft back.
-    if (echoLost && (connected || next.state === "stopped")) void confirmLostEcho();
+    // A stopped socket never reconnects to send the transmission again, so the draft goes back with its tx kept.
+    if (next.state === "stopped" && outbox.pending() !== null) {
+      giveBack("The connection dropped before the room confirmed this transmission. Press <SK> again once connected.");
+    }
     if (myCard && myCard.offline === connected) {
       myCard.offline = !connected;
       myCard.renderHead();

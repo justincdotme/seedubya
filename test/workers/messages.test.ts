@@ -26,8 +26,13 @@ beforeEach(async () => {
   friend = await addMember("friend@example.com");
 });
 
+let sends = 0;
+
+// Each call is a new draft, so each gets its own tx unless the test passes one.
 function sendTo(from: string, to: number, patch: Record<string, unknown> = {}): Promise<ApiReply> {
-  return api(from, "POST", "/api/messages", { to, code: HI, text: "HI <SK>", device: "Phone", ...patch });
+  sends += 1;
+  const tx = `draft${String(sends).padStart(7, "0")}`;
+  return api(from, "POST", "/api/messages", { to, code: HI, text: "HI <SK>", device: "Phone", tx, ...patch });
 }
 
 function messageOf(reply: ApiReply): MessageDto {
@@ -61,7 +66,7 @@ function rowsReadBy(sql: SqlStorage, run: (counting: SqlStorage) => void): numbe
 
 type Stored = { id: number; from: number; kind: "direct" | "room"; to: number[]; createdAt: number };
 
-// Every member sends, both kinds are present, and some room messages skip you as if sent before you joined.
+// Every member sends, both kinds are present and some room messages skip you as if sent before you joined.
 function storeMixedHistory(sql: SqlStorage, count: number): Stored[] {
   const members = [you.id, dad.id, friend.id];
   return Array.from({ length: count }, (_, n) => {
@@ -71,7 +76,7 @@ function storeMixedHistory(sql: SqlStorage, count: number): Stored[] {
       ? [n % 4 === 1 ? you.id : dad.id]
       : members.filter((id) => id !== from && !(n % 7 === 0 && id === you.id));
     const id = storeMessage(sql, {
-      from, kind, content: { code: HI, text: null }, device: null,
+      from, kind, content: { code: HI, text: null }, device: null, tx: null,
       recipients: to.map((userId) => ({ userId, read: false })),
     }, 1_000 + n);
     return { id, from, kind, to, createdAt: 1_000 + n };
@@ -128,6 +133,8 @@ describe("sending", () => {
     { name: "text that is not a string", patch: () => ({ text: 5 }), field: "text" },
     { name: "a device with a disallowed character", patch: () => ({ device: "Phone!" }), field: "device" },
     { name: "a device over 16 characters", patch: () => ({ device: "ABCDEFGHIJKLMNOPQ" }), field: "device" },
+    { name: "a missing tx", patch: () => ({ tx: undefined }), field: "tx" },
+    { name: "a tx in capitals", patch: () => ({ tx: "K3F9A1B2C4D5" }), field: "tx" },
   ])("refuses $name and stores nothing", async ({ patch, field }) => {
     const invited = await inviteOnly("stranger@example.com");
     await api("you@example.com", "POST", `/api/users/${friend.id}/remove`);
@@ -149,6 +156,25 @@ describe("sending", () => {
     expect(reply.body).toEqual(body);
     const sent = (await api("you@example.com", "GET", "/api/messages?box=sent")).body as { messages: MessageDto[] };
     expect(sent.messages.map((m) => m.text)).toEqual(stored ? [text] : []);
+  });
+
+  it.each([
+    { name: "the same draft", patch: () => ({}) },
+    { name: "the same tx with other content and recipient", patch: () => ({ to: you.id, code: GM, text: null }) },
+  ])("answers a retry of $name with the message already saved and stores one", async ({ patch }) => {
+    const first = await sendTo("you@example.com", dad.id, { tx: "k3f9a1b2c4d5" });
+    const retry = await sendTo("you@example.com", dad.id, { tx: "k3f9a1b2c4d5", ...patch() });
+    expect(first.status).toBe(201);
+    expect(retry).toEqual(first);
+    const sent = (await api("you@example.com", "GET", "/api/messages?box=sent")).body as { messages: MessageDto[] };
+    expect(sent.messages.map((m) => m.id)).toEqual([messageOf(first).id]);
+  });
+
+  it("stores the same tx from two members as two messages", async () => {
+    const mine = messageOf(await sendTo("you@example.com", dad.id, { tx: "k3f9a1b2c4d5" }));
+    const theirs = messageOf(await sendTo("dad@example.com", you.id, { tx: "k3f9a1b2c4d5" }));
+    expect(theirs.id).not.toBe(mine.id);
+    expect(theirs.from.id).toBe(dad.id);
   });
 
   it.each([
@@ -228,7 +254,7 @@ describe("lists", () => {
     const ids = await inStation((sql) =>
       Array.from({ length: 52 }, (_, n) =>
         storeMessage(sql, {
-          from: you.id, kind, content: { code: HI, text: null }, device: null,
+          from: you.id, kind, content: { code: HI, text: null }, device: null, tx: null,
           recipients: [{ userId: dad.id, read: false }],
         }, 1_000 + n),
       ),
@@ -249,7 +275,7 @@ describe("lists", () => {
         const toDad = n % 4 !== 3;
         const id = storeMessage(sql, {
           from: n % 2 === 0 ? you.id : friend.id, kind: n % 5 === 0 ? "room" : "direct",
-          content: { code: HI, text: null }, device: null,
+          content: { code: HI, text: null }, device: null, tx: null,
           recipients: toDad ? [{ userId: dad.id, read: n % 3 === 0 }] : [{ userId: you.id, read: false }],
         }, 1_000 + n);
         if (toDad) ids.push(id);
@@ -275,7 +301,7 @@ describe("lists", () => {
     const rowsRead = await inStation((sql) => {
       for (let n = 0; n < 500; n += 1) {
         storeMessage(sql, {
-          from: you.id, kind: "direct", content: { code: HI, text: null }, device: null,
+          from: you.id, kind: "direct", content: { code: HI, text: null }, device: null, tx: null,
           recipients: [{ userId: dad.id, read: n % 50 !== 0 }],
         }, 1_000 + n);
       }
@@ -294,7 +320,7 @@ describe("lists", () => {
         const mine = n % 5 !== 4;
         storeMessage(sql, {
           from: mine ? you.id : friend.id, kind: n % 3 === 0 ? "room" : "direct",
-          content: { code: HI, text: null }, device: null,
+          content: { code: HI, text: null }, device: null, tx: null,
           recipients: mine ? [{ userId: dad.id, read: n % 4 === 0 }] : [{ userId: you.id, read: false }],
         }, 1_000 + n);
       }
@@ -314,7 +340,7 @@ describe("lists", () => {
     const [allRead, sixtyUnread] = await inStation((sql) => {
       for (let n = 0; n < 300; n += 1) {
         storeMessage(sql, {
-          from: you.id, kind: "direct", content: { code: HI, text: null }, device: null,
+          from: you.id, kind: "direct", content: { code: HI, text: null }, device: null, tx: null,
           recipients: [{ userId: dad.id, read: true }, { userId: friend.id, read: false }],
         }, 1_000 + n);
       }
@@ -374,7 +400,7 @@ describe("lists", () => {
   it("leaves room messages the caller neither sent nor received out of the room box", async () => {
     await inStation((sql) =>
       storeMessage(sql, {
-        from: you.id, kind: "room", content: { code: HI, text: null }, device: null,
+        from: you.id, kind: "room", content: { code: HI, text: null }, device: null, tx: null,
         recipients: [{ userId: dad.id, read: false }],
       }, 1_000),
     );
@@ -435,7 +461,7 @@ describe("unmasking", () => {
   it("records the first unmask for that recipient only", async () => {
     const id = await inStation((sql) =>
       storeMessage(sql, {
-        from: you.id, kind: "room", content: { code: HI, text: null }, device: null,
+        from: you.id, kind: "room", content: { code: HI, text: null }, device: null, tx: null,
         recipients: [{ userId: dad.id, read: false }, { userId: friend.id, read: false }],
       }, 1_000),
     );

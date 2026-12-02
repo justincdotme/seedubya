@@ -146,7 +146,7 @@ describe("parseServerFrame", () => {
       frame: { t: "msg", c: "m2", from: 9, d: "Phone", tx, id: 413, code: ".- / ...-.-", text: "A <SK>", at: 1764300000000 },
     },
     { name: "err with a field", frame: { t: "err", tx, error: "invalid", field: "code" } },
-    { name: "err without a field", frame: { t: "err", tx, error: "room_full" } },
+    { name: "err without a field", frame: { t: "err", tx, error: "rate_limited" } },
   ];
 
   it.each(valid)("parses $name", ({ frame }) => {

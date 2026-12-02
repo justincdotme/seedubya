@@ -20,7 +20,7 @@ function setup(reply: RawResponse | (() => RawResponse) = { status: 200, body: {
   return { api: createApi(transport, hooks), calls, hooks };
 }
 
-const BODY: SendDirectBody = { to: 9, code: ".... .. / ...-.-", text: "HI <SK>", device: "Phone" };
+const BODY: SendDirectBody = { to: 9, code: ".... .. / ...-.-", text: "HI <SK>", device: "Phone", tx: "k3f9a1b2c4d5" };
 
 describe("parseBody", () => {
   it.each<[string, string, unknown]>([

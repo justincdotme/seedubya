@@ -11,3 +11,10 @@ export function newTx(random: () => number): string {
 export function txKey(conn: string, tx: string): string {
   return `${conn}:${tx}`;
 }
+
+// The Station answers a tx it already stored with that stored message, so only an unchanged resend may reuse one.
+export function resendTx<M extends object>(kept: (M & { tx: string }) | null, next: M, random: () => number): string {
+  if (kept === null) return newTx(random);
+  const unchanged = (Object.keys(next) as Array<keyof M>).every((key) => kept[key] === next[key]);
+  return unchanged ? kept.tx : newTx(random);
+}

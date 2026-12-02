@@ -42,7 +42,7 @@ const SK_NOTES: Record<Exclude<SkResult, "ended">, string> = {
   empty: "Nothing to send yet.",
   invalid: "Fix the marked text first.",
   already: "",
-  limit: "This message is at 500 characters.",
+  limit: "This message is at its length limit.",
 };
 
 export class Composer {
@@ -173,7 +173,7 @@ export class Composer {
       const typed = this.draft.typeChar(ch);
       if (typed === "unsupported") this.showNote(`Not a Morse character: ${ch}`);
       else if (typed === "limit") {
-        this.showNote("500 characters reached. Only <SK> fits now.");
+        this.showNote("This message is full. Only <SK> fits now.");
         break;
       } else if (typed === "ok") this.sidetoneFrom(before);
     }
@@ -311,7 +311,9 @@ export class Composer {
 
     e.counter.textContent = glyphCounter(d.count());
     const errors = visibleErrors(d.errors, d.text);
-    e.err.textContent = errors.length ? errors.map((x) => errorText(x, d.text)).join(` ${GLYPH.sep} `) : this.note;
+    // Long codes such as $ can fill the message before the counter reaches 500, and a disabled <SK> needs a reason.
+    const lengthNote = d.tooLong() ? "Too long to send. Remove some characters." : this.note;
+    e.err.textContent = errors.length ? errors.map((x) => errorText(x, d.text)).join(` ${GLYPH.sep} `) : lengthNote;
     e.sk.disabled = !d.canEnd();
   }
 

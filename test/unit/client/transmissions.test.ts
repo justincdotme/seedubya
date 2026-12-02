@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newTx, txKey } from "../../../src/client/live/transmissions";
+import { newTx, resendTx, txKey } from "../../../src/client/live/transmissions";
 import { isValidTx } from "../../../src/shared/protocol";
 
 // mulberry32, so each case gets a repeatable sequence.
@@ -46,5 +46,20 @@ describe("txKey", () => {
 
   it("does not let a connection id run into the tx", () => {
     expect(txKey("q7a", "bc12def3")).not.toBe(txKey("q7", "abc12def3"));
+  });
+});
+
+describe("resendTx", () => {
+  const SENT = { to: 9, code: ".... .. / ...-.-", text: "HI <SK>", device: "Phone", tx: "k3f9a1b2c4d5" };
+  const next = { to: 9, code: SENT.code, text: SENT.text };
+
+  it.each([
+    { name: "an unchanged retry reuses the tx", kept: SENT, message: next, reused: true },
+    { name: "a first attempt draws a tx", kept: null, message: next, reused: false },
+    { name: "another recipient draws a tx", kept: SENT, message: { ...next, to: 11 }, reused: false },
+    { name: "edited code draws a tx", kept: SENT, message: { ...next, code: "--. -- / ...-.-" }, reused: false },
+    { name: "edited text draws a tx", kept: SENT, message: { ...next, text: null }, reused: false },
+  ])("$name", ({ kept, message, reused }) => {
+    expect(resendTx(kept, message, seeded(3)) === SENT.tx).toBe(reused);
   });
 });

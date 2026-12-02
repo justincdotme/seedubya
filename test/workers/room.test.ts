@@ -1,6 +1,7 @@
 import { runInDurableObject } from "cloudflare:test";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  CLOSE_FULL,
   CLOSE_RATE,
   CLOSE_REMOVED,
   type MessageListResponse,
@@ -9,10 +10,13 @@ import {
   type UserDto,
   type UsersResponse,
 } from "../../src/shared/protocol";
-import { admits, countFrame, type Attachment } from "../../src/station/room";
+import {
+  FRAME_BURST, SAVE_INTERVAL_MS, admits, admitsSave, countFrame, type Attachment, type FrameBucket,
+} from "../../src/station/room";
 import { TestSocket, addMember, api, closeAll, inStation, join, resetStation, signIn, stationStub, upgrade } from "./helpers";
 
 const HI = ".... .. / ...-.-";
+const GM = "--. -- / ...-.-";
 
 let you: UserDto;
 let dad: UserDto;
@@ -135,12 +139,34 @@ describe("joining", () => {
     ]);
   });
 
-  it("refuses a fourth socket for one member with 503 room_full", async () => {
-    for (const device of ["One", "Two", "Three"]) await join("you@example.com", device);
-    const fourth = await upgrade("you@example.com", "Four");
-    expect(fourth.status).toBe(503);
-    expect(fourth.webSocket).toBeNull();
-    expect(await fourth.json()).toEqual({ error: "room_full" });
+  it.each([
+    { name: "a fourth socket of one member", seats: [["you@example.com", 3]], extra: "you@example.com" },
+    {
+      name: "a 17th socket",
+      seats: [
+        ["you@example.com", 3], ["dad@example.com", 3], ["friend@example.com", 3],
+        ["aunt@example.com", 3], ["cousin@example.com", 3], ["uncle@example.com", 1],
+      ],
+      extra: "uncle@example.com",
+    },
+  ] as const)("closes $name with 4503 without the room ever counting it", async ({ seats, extra }) => {
+    const seated: TestSocket[] = [];
+    for (const [email, count] of seats) {
+      if (![you, dad, friend].some((member) => member.username === email)) await addMember(email);
+      for (let n = 0; n < count; n += 1) {
+        const socket = await join(email);
+        await socket.frame("hello");
+        seated.push(socket);
+      }
+    }
+    const first = seated[0]!;
+    await first.frame("room", (frame) => frame.room.length === seated.length);
+    const refused = await join(extra);
+    expect(await refused.closed()).toBe(CLOSE_FULL);
+    expect(await refused.none(["hello"])).toBe(true);
+    expect(await first.none(["room"])).toBe(true);
+    const listed = await runInDurableObject(stationStub(), (_instance, state) => state.getWebSockets().length);
+    expect(listed).toBe(seated.length);
   });
 });
 
@@ -158,22 +184,47 @@ describe("guards", () => {
     expect(admits(room, 1)).toBe(admitted);
   });
 
+  function admittedAtOnce(previous: FrameBucket | undefined, now: number): number {
+    let bucket = previous;
+    for (let admitted = 0; ; admitted += 1) {
+      const counted = countFrame(bucket, now);
+      if (counted.exceeded) return admitted;
+      bucket = counted.bucket;
+    }
+  }
+
   it.each([
-    { name: "the first frame ever", previous: undefined, now: 5, exceeded: false, count: 1 },
-    { name: "the 100th frame in a second", previous: { start: 0, count: 99 }, now: 999, exceeded: false, count: 100 },
-    { name: "the 101st frame in a second", previous: { start: 0, count: 100 }, now: 999, exceeded: true, count: 101 },
-    { name: "the first frame once the second has passed", previous: { start: 0, count: 100 }, now: 1000, exceeded: false, count: 1 },
-  ])("counts $name", ({ previous, now, exceeded, count }) => {
-    const counted = countFrame(previous, now);
-    expect(counted.exceeded).toBe(exceeded);
-    expect(counted.window.count).toBe(count);
+    { name: "a member with no frames yet", previous: undefined, now: 0, admitted: FRAME_BURST },
+    { name: "an empty bucket 33 ms later", previous: { at: 0, tokens: 0 }, now: 33, admitted: 0 },
+    { name: "an empty bucket 34 ms later", previous: { at: 0, tokens: 0 }, now: 34, admitted: 1 },
+    { name: "an empty bucket a second later", previous: { at: 0, tokens: 0 }, now: 1000, admitted: 30 },
+    { name: "an empty bucket an hour later", previous: { at: 0, tokens: 0 }, now: 3_600_000, admitted: FRAME_BURST },
+  ])("admits $admitted frames at once from $name", ({ previous, now, admitted }) => {
+    expect(admittedAtOnce(previous, now)).toBe(admitted);
   });
 
-  it("closes a socket that sends more than 100 frames in a second with 4429", async () => {
-    const a = await join("you@example.com");
-    await a.frame("hello");
-    for (let n = 0; n < 101; n += 1) a.ws.send("x");
-    expect(await a.closed()).toBe(CLOSE_RATE);
+  it.each([
+    { name: "a first save", last: undefined, now: 1_000, admitted: true },
+    { name: "a save 4999 ms after the last", last: 1_000, now: 5_999, admitted: false },
+    { name: "a save 5000 ms after the last", last: 1_000, now: 6_000, admitted: true },
+  ])("admits $name: $admitted", ({ last, now, admitted }) => {
+    expect(admitsSave(last, now)).toBe(admitted);
+  });
+
+  it("counts frames per member across sockets and closes the socket that overruns the burst", async () => {
+    const a = await join("you@example.com", "Phone");
+    const selfA = (await a.frame("hello")).self;
+    const b = await join("you@example.com", "Laptop");
+    await b.frame("hello");
+    await a.frame("room", (frame) => frame.room.length === 2);
+    // Each socket alone stays under the burst; only their sum overruns it.
+    const each = FRAME_BURST / 2 + 50;
+    for (let n = 0; n < each; n += 1) a.ws.send("x");
+    a.sendJson({ t: "sym", tx: "abcdefgh", s: "." });
+    await b.frame("sym");
+    for (let n = 0; n < each; n += 1) b.ws.send("x");
+    expect(await b.closed()).toBe(CLOSE_RATE);
+    expect((await a.frame("room", (frame) => frame.room.length === 1)).room).toEqual([{ c: selfA, u: you.id, d: "Phone" }]);
   });
 
   it("marks the attachment of a socket the Station closes", async () => {
@@ -314,6 +365,52 @@ describe("room messages", () => {
     a.sendJson({ t: "msg", tx: "k3f9a1b2", code: HI, text: null });
     expect(await a.frame("msg")).toMatchObject({ d: "", text: null });
     expect((await listOf("you@example.com", "sent")).map((m) => [m.text, m.device])).toEqual([[null, null]]);
+  });
+
+  it.each([
+    { name: "the same transmission", code: HI, text: "HI <SK>" },
+    { name: "the same tx with other content", code: GM, text: null },
+  ])("answers a resend of $name on a new socket with the saved message, to the sender only", async ({ code, text }) => {
+    const { a, b } = await pair();
+    a.sendJson({ t: "msg", tx: "k3f9a1b2c4d5", code: HI, text: "HI <SK>" });
+    const [saved] = await Promise.all([a.frame("msg"), b.frame("msg")]);
+    await a.close();
+    await b.frame("room", (frame) => frame.room.length === 1);
+    const again = await join("you@example.com", "Laptop");
+    const self = (await again.frame("hello")).self;
+    again.sendJson({ t: "msg", tx: "k3f9a1b2c4d5", code, text });
+    expect(await again.frame("msg")).toEqual({ ...saved, c: self });
+    expect(await b.none(["msg"])).toBe(true);
+    expect((await listOf("you@example.com", "sent")).map((m) => m.id)).toEqual([saved.id]);
+  });
+
+  it("saves the same tx from another member as a message of its own", async () => {
+    const { a, b } = await pair();
+    a.sendJson({ t: "msg", tx: "k3f9a1b2c4d5", code: HI, text: null });
+    const [mine] = await Promise.all([a.frame("msg"), b.frame("msg")]);
+    b.sendJson({ t: "msg", tx: "k3f9a1b2c4d5", code: GM, text: null });
+    const theirs = await b.frame("msg");
+    expect(theirs).toMatchObject({ from: dad.id, code: GM });
+    expect(theirs.id).not.toBe(mine.id);
+    expect((await listOf("dad@example.com", "sent")).map((m) => m.id)).toEqual([theirs.id]);
+  });
+
+  it("refuses a second save within five seconds with rate_limited and stores it once they pass", async () => {
+    const { a, b } = await pair();
+    a.sendJson({ t: "msg", tx: "first0000001", code: HI, text: null });
+    const [first] = await Promise.all([a.frame("msg"), b.frame("msg")]);
+    a.sendJson({ t: "msg", tx: "second000001", code: GM, text: null });
+    expect(await a.frame("err")).toEqual({ t: "err", tx: "second000001", error: "rate_limited" });
+    expect(await b.none(["msg"])).toBe(true);
+    expect((await listOf("you@example.com", "sent")).map((m) => m.id)).toEqual([first.id]);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(first.at + SAVE_INTERVAL_MS);
+      a.sendJson({ t: "msg", tx: "second000001", code: GM, text: null });
+      expect(await b.frame("msg")).toMatchObject({ tx: "second000001", code: GM, at: first.at + SAVE_INTERVAL_MS });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("stores a msg the client sent just before closing its socket", async () => {

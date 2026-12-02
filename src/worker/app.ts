@@ -1,9 +1,10 @@
 import type { JWTVerifyGetKey } from "jose";
 import type { ErrorCode } from "../shared/protocol";
+import { normalizeEmail } from "../shared/validation";
 import type { StationApi } from "../station/station";
 import { authenticate } from "./auth";
 import { VERIFIED_EMAIL_HEADER, withSecurityHeaders } from "./headers";
-import { originAllowed } from "./origin";
+import { isOrigin, isOriginList, originAllowed } from "./origin";
 import { apiError, json, routeApi } from "./router";
 
 export type KeysFor = (teamDomain: string) => JWTVerifyGetKey;
@@ -54,13 +55,28 @@ function station(env: Env): StationApi {
 }
 
 function configured(env: Env): boolean {
-  const required = [env.APP_ORIGINS, env.TEAM_DOMAIN, env.POLICY_AUD, env.ADMIN_EMAILS];
-  const present = required.every((value) => typeof value === "string" && value.trim() !== "");
-  return present && URL.canParse(env.TEAM_DOMAIN) && isCount(env.ONLINE_TIMEOUT_MINUTES) && isCount(env.ROOM_HISTORY_MAX);
+  return (
+    matches(env.APP_ORIGINS, isOriginList) &&
+    matches(env.TEAM_DOMAIN, isOrigin) &&
+    matches(env.POLICY_AUD, (aud) => /^\S+$/.test(aud)) &&
+    matches(env.ADMIN_EMAILS, isAdminList) &&
+    matches(env.ONLINE_TIMEOUT_MINUTES, isCount) &&
+    matches(env.ROOM_HISTORY_MAX, isCount)
+  );
 }
 
-function isCount(value: unknown): boolean {
-  return typeof value === "string" && /^[1-9]\d{0,5}$/.test(value);
+// A missing binding arrives as undefined even though Env declares every setting a string.
+function matches(value: unknown, rule: (text: string) => boolean): boolean {
+  return typeof value === "string" && rule(value);
+}
+
+// parseAdmins drops entries it cannot read, so a typo would otherwise leave the app with no admin.
+function isAdminList(adminEmails: string): boolean {
+  return adminEmails.split(",").every((entry) => normalizeEmail(entry) !== null);
+}
+
+function isCount(value: string): boolean {
+  return /^[1-9]\d{0,5}$/.test(value);
 }
 
 function refuse(status: number, error: ErrorCode): Response {

@@ -180,7 +180,7 @@ The message is sent the moment it ends with `<SK>`. There is no Send button.
 Also on this screen:
 
 - **6**: the Morse for what you typed. **4** (**SHOW CODE**) hides or shows it.
-- **5**: how many characters you have used. A message can be up to 500.
+- **5**: how many characters you have used. A message can be up to 500. Characters with long Morse, such as `$`, can fill it sooner, and a note says when it is full.
 
 If red writing appears under the box, it tells you what to fix. For example, a character that has no Morse code.
 
@@ -204,7 +204,7 @@ You can key the message instead of typing it.
 Also on this screen:
 
 - **3** (**SHOW TEXT**): hides the letters if you want to practice without them.
-- **6**: how many characters you have used, out of 500.
+- **6**: how many characters you have used, out of 500. Characters with long Morse can fill a message sooner.
 
 If a letter shows as **?**, the app couldn't read it. Remove it with **LAST LETTER** and key it again.
 
@@ -307,7 +307,7 @@ The **TRANSMIT** panel is at the bottom of the room.
 Also on this panel:
 
 - **2** (**SHOW TEXT**): shows or hides the letters your keying makes.
-- **4**: how many characters you have used, out of 500.
+- **4**: how many characters you have used, out of 500. Characters with long Morse can fill a message sooner.
 - **5** (**PREVIEW**): see the next section.
 
 You always hear yourself as you key or type. To turn that off, see **MUTE MY SENDING** in [Settings](#settings).
@@ -349,12 +349,15 @@ The top of the room shows how your connection is doing.
 | **STOPPED: SESSION EXPIRED** | Sign in again. See [When something goes wrong](#when-something-goes-wrong). |
 | **STOPPED: SENDING TOO FAST** | Wait a minute. Tap **MESSAGES**, then **LIVE** again. |
 | **STOPPED: REMOVED FROM THE GROUP** | Talk to the group's admin. |
+| **STOPPED: ROOM FULL. TRY AGAIN WHEN SOMEONE LEAVES** | The room holds 16 connections, 3 per person. Close the app on another of your devices, or wait. Then tap **RECONNECT**. |
 
 <img src="screenshots/live-reconnecting.png" width="320" alt="Reconnecting">
 
 <img src="screenshots/live-stopped.png" width="320" alt="Stopped, with the RECONNECT button">
 
-If the connection drops while you are sending, your message is kept. A note tells you to tap `<SK>` again once you're connected.
+If the connection drops while you are sending, your message is kept and sent again when the connection comes back. It is never saved twice. If the connection stops for good, a note tells you to tap `<SK>` again once you're connected.
+
+If you send messages less than 5 seconds apart, the room asks you to wait a few seconds and keeps your message so you can send it again.
 
 ---
 

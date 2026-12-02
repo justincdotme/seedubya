@@ -1,16 +1,20 @@
+import { MAX_GLYPHS } from "../shared/morse";
 import type { RoomEntry } from "../shared/protocol";
 import { parseNickname } from "../shared/validation";
 
 export const MAX_SOCKETS = 16;
 export const MAX_SOCKETS_PER_MEMBER = 3;
-export const FRAME_LIMIT = 100;
-export const FRAME_WINDOW_MS = 1000;
+// A pasted draft streams a frame per glyph and per word break at once, so the burst admits a whole one.
+export const FRAME_BURST = 2 * MAX_GLYPHS;
+// Keying and typing stay under 30 frames a second, so only a runaway client drains the burst.
+export const FRAMES_PER_SECOND = 30;
+export const SAVE_INTERVAL_MS = 5000;
 
 const CONN_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const CONN_LENGTH = 6;
 
 export type Attachment = { userId: number; device: string; conn: string; closed?: true };
-export type RateWindow = { start: number; count: number };
+export type FrameBucket = { at: number; tokens: number };
 
 export function readAttachment(ws: WebSocket): Attachment {
   return ws.deserializeAttachment() as Attachment;
@@ -31,10 +35,16 @@ export function admits(attachments: readonly Attachment[], userId: number): bool
   return attachments.filter((attachment) => attachment.userId === userId).length < MAX_SOCKETS_PER_MEMBER;
 }
 
-export function countFrame(previous: RateWindow | undefined, now: number): { window: RateWindow; exceeded: boolean } {
-  const current = previous !== undefined && now - previous.start < FRAME_WINDOW_MS ? previous : { start: now, count: 0 };
-  const window = { start: current.start, count: current.count + 1 };
-  return { window, exceeded: window.count > FRAME_LIMIT };
+export function countFrame(previous: FrameBucket | undefined, now: number): { bucket: FrameBucket; exceeded: boolean } {
+  const refilled = previous === undefined
+    ? FRAME_BURST
+    : Math.min(FRAME_BURST, previous.tokens + ((now - previous.at) * FRAMES_PER_SECOND) / 1000);
+  const exceeded = refilled < 1;
+  return { bucket: { at: now, tokens: exceeded ? refilled : refilled - 1 }, exceeded };
+}
+
+export function admitsSave(lastSave: number | undefined, now: number): boolean {
+  return lastSave === undefined || now - lastSave >= SAVE_INTERVAL_MS;
 }
 
 export function deviceFromUrl(url: URL): string {

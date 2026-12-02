@@ -14,13 +14,13 @@ A small web app for exchanging Morse code (CW) among a few people. The inbox pla
 
 ## Dependencies
 
-- Dev dependencies are `wrangler`, `typescript`, `vite`, `vitest` and `@cloudflare/vitest-plugin`. Runtime dependencies are `jose` and `@floating-ui/dom`. Ask before adding anything else.
+- Dev dependencies are `wrangler`, `typescript`, `vite`, `vitest` and `@cloudflare/vitest-plugin`, plus the local `node-domexception` stub in `vendor/`, which an `overrides` entry swaps in for the deprecated package Wrangler pulls in. Runtime dependencies are `jose` and `@floating-ui/dom`. Ask before adding anything else.
 - No package version is installed until it has been published for 72 hours. `.npmrc` enforces this with `min-release-age=3`. Never bypass it without the maintainer approving that one install.
 - Packages may not run install scripts unless they are allowed in `allowScripts` in `package.json`. `.npmrc` sets `strict-allow-scripts=true`, so a new package with an install script fails the install until it is listed as allowed or denied. Ask before adding a name.
 
 ## The `.env` rule
 
-- All secrets and deployment-specific config live in `.env`, which is never committed.
+- All secrets and deployment-specific config live in `.env` for local development and `.env.production` for deploys. Neither is ever committed.
 - Do not create, open or edit `.env` or any `.env.*` file. The one exception is `.env.example`.
 - `.env.example` is tracked and lists every variable the app needs, each with a placeholder value and a one-line comment. When the app needs a new variable, add it there and tell the maintainer to set the real value.
 - Do not use `.dev.vars`. When one exists, Wrangler ignores `.env`.

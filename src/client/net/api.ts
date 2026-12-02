@@ -44,7 +44,7 @@ const ERROR_CODES: Record<ErrorCode, true> = {
   not_found: true,
   invalid: true,
   conflict: true,
-  room_full: true,
+  rate_limited: true,
 };
 
 function errorBody(body: unknown): ApiError | null {
