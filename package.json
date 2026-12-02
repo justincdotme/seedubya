@@ -39,6 +39,7 @@
     "jose": "^6.2.18"
   },
   "overrides": {
-    "node-domexception": "$node-domexception"
+    "node-domexception": "$node-domexception",
+    "ws": "^8.23.0"
   }
 }

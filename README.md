@@ -150,6 +150,8 @@ No package version is installed until it has been published for at least 72 hour
 
 Wrangler pulls in `node-domexception` through `cloudflare` and `formdata-node`, and that package is deprecated in favor of the platform's own `DOMException`. An `overrides` entry in `package.json` swaps it for the stub in `vendor/node-domexception/`, which exports `globalThis.DOMException`. npm resolves a `file:` override against the package that depends on it, so the stub is also a root dev dependency and the override points at it with `$node-domexception`.
 
+A second `overrides` entry lifts `ws` to 8.23 or later. Miniflare, which Wrangler and the Workers test pool run on, pins `ws` to 8.21.0, which `npm audit` reports for a memory exhaustion bug in automatic pong replies. It affects local development and tests only; the deployed Worker does not use `ws`. Drop the entry once Miniflare depends on a fixed version.
+
 Tools run with `npx` from outside this project, such as `npx serve`, do not see the project's `.npmrc`. To apply the same cooldown everywhere, set it for your user:
 
 ```bash
