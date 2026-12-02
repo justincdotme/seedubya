@@ -413,6 +413,52 @@ describe("room messages", () => {
     }
   });
 
+  it.each([
+    { name: "one socket", senders: [0, 0, 0] },
+    { name: "two sockets of the member", senders: [0, 1, 0] },
+  ])("closes the socket that draws a third refusal in a row from $name with 4429 and stores none of them", async ({ senders }) => {
+    const phone = await join("you@example.com", "Phone");
+    await phone.frame("hello");
+    const laptop = await join("you@example.com", "Laptop");
+    const selfLaptop = (await laptop.frame("hello")).self;
+    await phone.frame("room", (frame) => frame.room.length === 2);
+    const sockets = [phone, laptop];
+    phone.sendJson({ t: "msg", tx: "first0000001", code: HI, text: null });
+    const first = await phone.frame("msg");
+    const refused: string[] = [];
+    for (const [n, index] of senders.entries()) {
+      const tx = `refused00000${n}`;
+      sockets[index]!.sendJson({ t: "msg", tx, code: GM, text: null });
+      refused.push((await sockets[index]!.frame("err")).tx);
+    }
+    expect(refused).toEqual(["refused000000", "refused000001", "refused000002"]);
+    expect(await phone.closed()).toBe(CLOSE_RATE);
+    expect((await laptop.frame("room", (frame) => frame.room.length === 1)).room).toEqual([{ c: selfLaptop, u: you.id, d: "Laptop" }]);
+    expect((await listOf("you@example.com", "sent")).map((m) => m.id)).toEqual([first.id]);
+  });
+
+  it("starts the refusal count afresh after a save", async () => {
+    const { a, b } = await pair();
+    a.sendJson({ t: "msg", tx: "first0000001", code: HI, text: null });
+    const first = await a.frame("msg");
+    a.sendJson({ t: "msg", tx: "refused00001", code: GM, text: null });
+    await a.frame("err");
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(first.at + SAVE_INTERVAL_MS);
+      a.sendJson({ t: "msg", tx: "second000001", code: GM, text: null });
+      await a.frame("msg", (frame) => frame.tx === "second000001");
+      for (const tx of ["refused00002", "refused00003"]) {
+        a.sendJson({ t: "msg", tx, code: HI, text: null });
+        expect(await a.frame("err")).toMatchObject({ tx, error: "rate_limited" });
+      }
+      a.sendJson({ t: "sym", tx: "abcdefgh", s: "." });
+      expect((await b.frame("sym")).s).toBe(".");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("stores a msg the client sent just before closing its socket", async () => {
     const a = await join("you@example.com", "Phone");
     await a.frame("hello");

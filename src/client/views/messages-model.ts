@@ -2,6 +2,7 @@ import type { MessageDto, MessageSummaryDto, SenderDto, UserDto } from "../../sh
 import { formatTime, type ClockView } from "../clock";
 import type { ApiFailure } from "../net/api";
 import { GLYPH } from "../ui/dom";
+import { DAILY_LIMIT_TEXT } from "../ui/view-model";
 
 // The other party of a direct message, the sender of a room message, nothing for my own room message.
 export function replyTarget(message: MessageDto, meId: number): number | null {
@@ -29,6 +30,7 @@ export function sendFailureText(failure: ApiFailure): string {
   if (failure.error === "invalid" && failure.field === "to") {
     return "That member can no longer receive messages. Choose another recipient, then press <SK>.";
   }
+  if (failure.error === "daily_limit") return DAILY_LIMIT_TEXT;
   if (failure.error === "invalid") return `The server refused this message (${failure.field ?? "invalid"}). Fix it, then press <SK> again.`;
   return "Could not send. Your message is still here; press <SK> to try again.";
 }

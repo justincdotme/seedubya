@@ -347,7 +347,7 @@ The top of the room shows how your connection is doing.
 | **RECONNECTING IN 5 S** | Wait. The app tries again on its own. |
 | **STOPPED: COULD NOT RECONNECT** | Check your internet. Then tap **RECONNECT**. |
 | **STOPPED: SESSION EXPIRED** | Sign in again. See [When something goes wrong](#when-something-goes-wrong). |
-| **STOPPED: SENDING TOO FAST** | Wait a minute. Tap **MESSAGES**, then **LIVE** again. |
+| **STOPPED: SENDING TOO FAST** | Wait a minute. Tap **MESSAGES**, then **LIVE** again. If the note under the message says you reached today's limit, wait until 00:00 UTC. |
 | **STOPPED: REMOVED FROM THE GROUP** | Talk to the group's admin. |
 | **STOPPED: ROOM FULL. TRY AGAIN WHEN SOMEONE LEAVES** | The room holds 16 connections, 3 per person. Close the app on another of your devices, or wait. Then tap **RECONNECT**. |
 
@@ -357,7 +357,9 @@ The top of the room shows how your connection is doing.
 
 If the connection drops while you are sending, your message is kept and sent again when the connection comes back. It is never saved twice. If the connection stops for good, a note tells you to tap `<SK>` again once you're connected.
 
-If you send messages less than 5 seconds apart, the room asks you to wait a few seconds and keeps your message so you can send it again.
+If you send messages less than 5 seconds apart, the room asks you to wait a few seconds and keeps your message so you can send it again. Three refused tries in a row stop the connection with **STOPPED: SENDING TOO FAST**. Your message is still kept.
+
+Each person can send 1,000 messages a day, counting the live room and the inbox together. Past that, a note says you reached today's limit and your message is kept. The count starts over at 00:00 UTC.
 
 ---
 

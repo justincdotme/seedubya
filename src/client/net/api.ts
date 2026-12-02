@@ -45,6 +45,7 @@ const ERROR_CODES: Record<ErrorCode, true> = {
   invalid: true,
   conflict: true,
   rate_limited: true,
+  daily_limit: true,
 };
 
 function errorBody(body: unknown): ApiError | null {

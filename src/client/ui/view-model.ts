@@ -1,10 +1,12 @@
 import { codeToWords, wordsToCode } from "../../shared/code";
 import { parseText, type Words } from "../../shared/morse";
-import type { UserDto } from "../../shared/protocol";
+import { DAILY_SAVE_LIMIT, type UserDto } from "../../shared/protocol";
 import { formatAgo } from "../clock";
 import type { ApiFailure } from "../net/api";
 
 export type Named = { username: string; callsign: string | null };
+
+export const DAILY_LIMIT_TEXT = `You reached today's limit of ${DAILY_SAVE_LIMIT.toLocaleString("en-US")} messages. It resets at 00:00 UTC.`;
 
 export function senderLabel(sender: Named, device?: string | null): string {
   const parts: string[] = [];

@@ -11,7 +11,7 @@ import type { InputMode } from "../settings";
 import { Composer } from "../ui/composer";
 import { GLYPH, clear, dot, glyphCell, h, highlighter, lamp, renderCells, renderTape, setPressed, tapeGroup, toast, toggle } from "../ui/dom";
 import { play, stopPlayback } from "../ui/play";
-import { messageWords, senderLabel } from "../ui/view-model";
+import { DAILY_LIMIT_TEXT, messageWords, senderLabel } from "../ui/view-model";
 import {
   awayMembers, cardStatus, codeToSymbols, connLabel, createOutbox, createRevealQueue, createUnmaskLedger, departedSenders, liveMsgTarget, msgRoute,
   needsUserReload, openUnlessExpired, ROOM_HISTORY_START, roomRows, stalePlayers, takeRoomPage, unseenScrollback, wantsOlderRoom,
@@ -412,7 +412,9 @@ export function mountLive(root: HTMLElement, route: Route, ctx: AppContext): Vie
     } else if (f.t === "err" && f.tx === outbox.pending()?.tx) {
       giveBack(f.error === "rate_limited"
         ? "Wait a few seconds before sending again."
-        : `The room refused this transmission (${f.field ?? f.error}). Fix it, then press <SK> again.`);
+        : f.error === "daily_limit"
+          ? DAILY_LIMIT_TEXT
+          : `The room refused this transmission (${f.field ?? f.error}). Fix it, then press <SK> again.`);
     }
   }
 

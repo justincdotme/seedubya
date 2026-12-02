@@ -166,7 +166,7 @@ Normal use is far below these. Loading the app costs about 8 Worker requests (th
 
 When a limit is hit, requests fail with errors until 00:00 UTC. Nothing is charged. In the app, a failed call shows an inline error with a retry control, and the live room retries its connection with growing delays and stops after 20 failed attempts with a manual reconnect control.
 
-Three guards keep a client bug from spending the day's allowance. The Station allows each member a burst of 1,000 live room frames, enough for a pasted message, refilled at 30 a second, and closes the connection that goes past it. It saves at most one room message per member every 5 seconds. The page stops making API calls after 300 in one minute and asks for a reload.
+Four guards keep a client bug from spending the day's allowance. The Station allows each member a burst of 1,000 live room frames, enough for a pasted message, refilled at 30 a second, and closes the connection that goes past it. It saves at most one room message per member every 5 seconds, and closes the connection after three refused saves in a row. It saves at most 1,000 messages per member per UTC day, room and direct together, which keeps one stuck client to about 30,000 rows written. The page stops making API calls after 300 in one minute and asks for a reload.
 
 ## Known limits
 

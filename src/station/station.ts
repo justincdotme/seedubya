@@ -38,6 +38,7 @@ export class Station extends DurableObject<Env> implements StationApi {
   // Per member and in memory, so a wake from hibernation starts them afresh; a runaway client keeps the object awake.
   private readonly frames = new Map<number, room.FrameBucket>();
   private readonly saves = new Map<number, number>();
+  private readonly refusals = new Map<number, number>();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -78,9 +79,9 @@ export class Station extends DurableObject<Env> implements StationApi {
   }
 
   async removeUser(email: string, id: number): Promise<ApiResult> {
-    const result = this.asMember(email, ({ user, view }) => users.removeUser(this.sql, user, id, view));
-    if (result.status === 200) this.closeMember(id);
-    return result;
+    const removal = this.asMember(email, ({ user, view }) => users.removeUser(this.sql, user, id, view));
+    if (removal.status === 200) this.closeMember(id);
+    return removal;
   }
 
   async listMessages(email: string, box: string | null, before: number | null): Promise<ApiResult> {
@@ -195,10 +196,15 @@ export class Station extends DurableObject<Env> implements StationApi {
     }
     // Each save writes a row per member, so a looping client is held to the pace a person sends at.
     if (!room.admitsSave(this.saves.get(sender.id), now)) {
-      send(ws, { t: "err", tx: frame.tx, error: "rate_limited" });
+      this.refuseSave(ws, sender.id, frame.tx, "rate_limited");
+      return;
+    }
+    if (!messages.underDailyLimit(this.sql, sender.id, now)) {
+      this.refuseSave(ws, sender.id, frame.tx, "daily_limit");
       return;
     }
     this.saves.set(sender.id, now);
+    this.refusals.delete(sender.id);
     users.touchActivity(this.sql, sender, now);
     const sockets = this.openSockets();
     const present = new Set(sockets.map((socket) => room.readAttachment(socket).userId));
@@ -218,6 +224,14 @@ export class Station extends DurableObject<Env> implements StationApi {
       at: now,
     };
     for (const socket of sockets) send(socket, relayed);
+  }
+
+  private refuseSave(ws: WebSocket, userId: number, tx: string, error: "rate_limited" | "daily_limit"): void {
+    const refused = (this.refusals.get(userId) ?? 0) + 1;
+    this.refusals.set(userId, refused);
+    send(ws, { t: "err", tx, error });
+    // Neither limit stops a looping client from trying again, so a run of refusals ends its socket.
+    if (refused >= room.REFUSALS_BEFORE_CLOSE) this.closeSocket(ws, CLOSE_RATE, "sending too fast");
   }
 
   private closeSocket(ws: WebSocket, code: number, reason: string): void {

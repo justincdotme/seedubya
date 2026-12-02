@@ -62,6 +62,7 @@ describe("sendFailureText", () => {
   it.each([
     { name: "recipient no longer active", failure: { ok: false, status: 400, error: "invalid", field: "to" }, want: "That member can no longer receive messages. Choose another recipient, then press <SK>." },
     { name: "server refused the content", failure: { ok: false, status: 400, error: "invalid", field: "code" }, want: "The server refused this message (code). Fix it, then press <SK> again." },
+    { name: "daily limit names the limit and when it resets", failure: { ok: false, status: 429, error: "daily_limit" }, want: "You reached today's limit of 1,000 messages. It resets at 00:00 UTC." },
     { name: "network failure keeps the draft", failure: { ok: false, status: 0, error: "network" }, want: "Could not send. Your message is still here; press <SK> to try again." },
   ] as const)("$name", ({ failure, want }) => {
     expect(sendFailureText(failure)).toBe(want);

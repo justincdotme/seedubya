@@ -9,6 +9,8 @@ export const FRAME_BURST = 2 * MAX_GLYPHS;
 // Keying and typing stay under 30 frames a second, so only a runaway client drains the burst.
 export const FRAMES_PER_SECOND = 30;
 export const SAVE_INTERVAL_MS = 5000;
+// A person pressing <SK> again too soon draws one refusal; three in a row come from a client stuck resending.
+export const REFUSALS_BEFORE_CLOSE = 3;
 
 const CONN_ALPHABET = "abcdefghijklmnopqrstuvwxyz0123456789";
 const CONN_LENGTH = 6;

@@ -1,6 +1,6 @@
 export type ErrorCode =
   | "unauthenticated" | "bad_origin" | "not_member" | "forbidden"
-  | "not_found" | "invalid" | "conflict" | "rate_limited";
+  | "not_found" | "invalid" | "conflict" | "rate_limited" | "daily_limit";
 export type ApiError = { error: ErrorCode; field?: string; username?: string };
 
 export type UserStatus = "invited" | "active" | "removed";
@@ -36,6 +36,8 @@ export const CLOSE_REMOVED = 4403;
 export const CLOSE_RATE = 4429;
 export const CLOSE_FULL = 4503;
 export const PAGE_SIZE = 50;
+// The room's interval still lets a slow loop save thousands a day, each a row per member, against the Free plan's daily writes.
+export const DAILY_SAVE_LIMIT = 1000;
 
 export type RoomEntry = { c: string; u: number; d: string };
 export type SymFrame = { t: "sym"; tx: string; s: string };
@@ -54,7 +56,7 @@ const TX_PATTERN = /^[a-z0-9]{8,16}$/;
 const SYMBOLS_PATTERN = /^[.\- /]+$/;
 const ERROR_CODES: ReadonlySet<string> = new Set<ErrorCode>([
   "unauthenticated", "bad_origin", "not_member", "forbidden",
-  "not_found", "invalid", "conflict", "rate_limited",
+  "not_found", "invalid", "conflict", "rate_limited", "daily_limit",
 ]);
 const encoder = new TextEncoder();
 

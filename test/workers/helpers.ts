@@ -174,6 +174,7 @@ export async function resetStation(): Promise<void> {
     sql.exec("DELETE FROM message_recipients");
     sql.exec("DELETE FROM messages");
     sql.exec("DELETE FROM users");
+    sql.exec("DELETE FROM daily_sends");
   });
   await evictDurableObject(stationStub());
 }

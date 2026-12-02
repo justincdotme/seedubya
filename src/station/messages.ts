@@ -1,5 +1,6 @@
 import { checkMessage, codeToWords, glyphCount } from "../shared/code";
 import {
+  DAILY_SAVE_LIMIT,
   MSG_MAX_BYTES,
   PAGE_SIZE,
   isValidTx,
@@ -41,6 +42,7 @@ export type NewMessage = {
 
 // Stands in for "no before" so each list keeps a single query.
 const NO_UPPER_ID = Number.MAX_SAFE_INTEGER;
+const DAY_MS = 86_400_000;
 const BOXES: ReadonlySet<string> = new Set(["inbox", "sent", "room"]);
 const encoder = new TextEncoder();
 
@@ -94,6 +96,12 @@ const UNREAD_COUNT = "SELECT COUNT(*) AS unread FROM message_recipients WHERE us
 
 const OWN_STATE = "SELECT read_at, first_unmasked_at FROM message_recipients WHERE message_id = ? AND user_id = ?";
 
+const DAILY_COUNT = "SELECT count FROM daily_sends WHERE user_id = ? AND day = ?";
+
+const COUNT_SEND = `
+  INSERT INTO daily_sends (user_id, day, count) VALUES (?, ?, 1)
+  ON CONFLICT (user_id, day) DO UPDATE SET count = count + 1`;
+
 export function checkContent(code: unknown, text: unknown): ContentCheck {
   const typed = text === undefined || text === "" ? null : text;
   if (typeof code !== "string") return { ok: false, field: "code" };
@@ -125,7 +133,18 @@ export function storeMessage(sql: SqlStorage, message: NewMessage, now: number):
       recipient.read ? now : null,
     );
   }
+  // Counted here so every caller counts inside the transaction that stores the message.
+  sql.exec(COUNT_SEND, message.from, utcDay(now));
   return id;
+}
+
+export function underDailyLimit(sql: SqlStorage, from: number, now: number): boolean {
+  const row = sql.exec<{ count: number }>(DAILY_COUNT, from, utcDay(now)).toArray()[0];
+  return (row?.count ?? 0) < DAILY_SAVE_LIMIT;
+}
+
+function utcDay(now: number): number {
+  return Math.floor(now / DAY_MS);
 }
 
 // A tx the sender already used names a send whose answer was lost, so the retry gets that message back.
@@ -145,6 +164,7 @@ export function sendDirect(sql: SqlStorage, caller: UserRow, body: unknown, now:
   if (!check.ok) return apiError(400, "invalid", { field: check.field });
   const device = parseNickname(bodyField(body, "device") ?? null);
   if (!device.ok) return apiError(400, "invalid", { field: "device" });
+  if (!underDailyLimit(sql, caller.id, now)) return apiError(429, "daily_limit");
   const id = storeMessage(
     sql,
     {

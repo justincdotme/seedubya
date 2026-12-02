@@ -31,6 +31,13 @@ const STATEMENTS: readonly string[] = [
   "CREATE INDEX IF NOT EXISTS messages_by_kind ON messages (kind, id)",
   // Partial, so the unread total reads only unread rows however long the inbox grows.
   "CREATE INDEX IF NOT EXISTS unread_by_user ON message_recipients (user_id) WHERE read_at IS NULL",
+  // In SQLite rather than memory, because a wake from hibernation would otherwise start every count afresh.
+  `CREATE TABLE IF NOT EXISTS daily_sends (
+    user_id INTEGER NOT NULL,
+    day     INTEGER NOT NULL,
+    count   INTEGER NOT NULL,
+    PRIMARY KEY (user_id, day)
+  ) WITHOUT ROWID`,
 ];
 
 // Retries reuse their tx, so one sender's tx names one message.
