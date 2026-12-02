@@ -12,6 +12,11 @@ node_modules/
 .wrangler/
 temp/
 
+# Build output and generated Worker types.
+dist/
+dist-mock/
+worker-configuration.d.ts
+
 # Only the shared Claude Code settings are tracked.
 .claude/*
 !.claude/settings.json
