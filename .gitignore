@@ -1,0 +1,22 @@
+# Superpowers working directories. The spec and plan stay local.
+docs/superpowers/
+.superpowers/
+
+# Real config and secrets. Only the example file is tracked.
+.env
+.env.*
+!.env.example
+.dev.vars*
+
+node_modules/
+.wrangler/
+temp/
+
+# Build output and generated Worker types.
+dist/
+dist-mock/
+worker-configuration.d.ts
+
+# Only the shared Claude Code settings are tracked.
+.claude/*
+!.claude/settings.json
