@@ -9,7 +9,7 @@ import { newTx, txKey } from "../live/transmissions";
 import type { Route } from "../route";
 import type { InputMode } from "../settings";
 import { Composer } from "../ui/composer";
-import { GLYPH, clear, dot, glyphCell, h, highlighter, lamp, renderCells, renderTape, setPressed, tapeGroup, toast, toggle } from "../ui/dom";
+import { GLYPH, clear, dot, glyphCell, h, highlighter, lamp, renderCells, renderTape, setPressed, tapeGroup, tapeSep, toast, toggle, wordSepCell } from "../ui/dom";
 import { play, stopPlayback } from "../ui/play";
 import { DAILY_LIMIT_TEXT, messageWords, senderLabel } from "../ui/view-model";
 import {
@@ -129,7 +129,7 @@ class TxCard {
     if (sym === "." || sym === "-") {
       if (!this.curCell || !this.curGroup) {
         this.curCell = glyphCell("", "\u00A0");
-        this.curGroup = tapeGroup("", false);
+        this.curGroup = tapeGroup("");
         this.wordEl.append(this.curCell);
         this.tape.append(this.curGroup);
         this.cellEls.push(this.curCell);
@@ -151,7 +151,9 @@ class TxCard {
     } else if (sym === "/") {
       if (this.cur) this.appendOne(" ");
       if (this.lastWord().length === 0) return;
-      this.groups[this.groups.length - 1]?.classList.add("is-word-end");
+      // A sender always breaks the word before <SK> and never after it, so this separator is always followed by a word.
+      this.wordEl.append(wordSepCell());
+      this.tape.append(tapeSep());
       this.words.push([]);
       this.wordEl = h("span", { class: "word" });
       this.cells.append(this.wordEl);

@@ -132,27 +132,38 @@ export function glyphCell(code: string, text: string): HTMLElement {
   return h("span", { class: "cell" }, h("span", { class: "c" }, code), h("span", { class: "t" }, text));
 }
 
+// A real space rather than an empty cell, so copied text keeps a break between words.
+export function wordSepCell(): HTMLElement {
+  return h("span", { class: "cell sep" }, h("span", { class: "c" }, "/"), h("span", { class: "t" }, " "));
+}
+
 export type Cells = { el: HTMLElement; cells: HTMLElement[] };
 
 export function renderCells(words: Words, mode: "mask" | "stack"): Cells {
   const el = h("div", { class: mode === "stack" ? "cells cells--stack" : "cells cells--mask" });
   const cells: HTMLElement[] = [];
-  for (const word of words) {
+  words.forEach((word, i) => {
     const wordEl = h("span", { class: "word" });
     for (const g of word) {
       const cell = glyphCell(g.code, glyphText(g));
       cells.push(cell);
       wordEl.append(cell);
     }
+    // Inside the earlier word, so a wrapped line never opens on the separator.
+    if (i < words.length - 1) wordEl.append(wordSepCell());
     el.append(wordEl);
-  }
+  });
   return { el, cells };
 }
 
-export function tapeGroup(code: string, wordEnd: boolean): HTMLElement {
-  const g = h("span", { class: wordEnd ? "tape-g is-word-end" : "tape-g" });
+export function tapeGroup(code: string): HTMLElement {
+  const g = h("span", { class: "tape-g" });
   for (const s of code) g.append(h("i", { class: s === "-" ? "dah" : "dit" }));
   return g;
+}
+
+export function tapeSep(): HTMLElement {
+  return h("span", { class: "tape-sep" });
 }
 
 export type Tape = { el: HTMLElement; groups: HTMLElement[] };
@@ -160,13 +171,14 @@ export type Tape = { el: HTMLElement; groups: HTMLElement[] };
 export function renderTape(words: Words): Tape {
   const el = h("div", { class: "tape", "aria-hidden": "true" });
   const groups: HTMLElement[] = [];
-  for (const word of words) {
-    word.forEach((g, i) => {
-      const group = tapeGroup(g.code, i === word.length - 1);
+  words.forEach((word, i) => {
+    for (const g of word) {
+      const group = tapeGroup(g.code);
       groups.push(group);
       el.append(group);
-    });
-  }
+    }
+    if (i < words.length - 1) el.append(tapeSep());
+  });
   return { el, groups };
 }
 
