@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.0.1] - 2026-12-03
+
+### Fixed
+- Words no longer run together on message cards, the reply strip and live room cards. Each word break shows a `/` in the code row, a space in the text row and a tick on the tape.
+
 ## [1.0.0] - 2026-12-02
 
 ### Added
