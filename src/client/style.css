@@ -125,7 +125,7 @@ input.paper { width: 100%; height: 44px; border: 0; font-size: 16px; }
 .tape { height: 34px; display: flex; align-items: center; padding: 0 8px; background-color: #f6f0de; background-image: linear-gradient(90deg, var(--grid) 1px, transparent 1px), linear-gradient(var(--grid) 1px, transparent 1px); background-size: 8px 8px; border-top: 2px solid var(--paper-edge); border-bottom: 2px solid var(--paper-edge); overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .tape::-webkit-scrollbar { display: none; }
 .tape-g { flex: none; display: flex; gap: 4px; padding: 5px 4px; margin-right: 8px; }
-.tape-g.is-word-end { margin-right: 22px; }
+.tape-sep { flex: none; width: 2px; height: 22px; margin: 0 14px 0 6px; background: var(--ink-2); }
 .tape-g i { display: block; width: 8px; height: 12px; background: var(--trace); }
 .tape-g i.dah { width: 24px; }
 .tape-g.is-current { background: var(--highlight-band); }
@@ -140,6 +140,10 @@ input.paper { width: 100%; height: 44px; border: 0; font-size: 16px; }
 .cells--mask .cell .t { visibility: hidden; }
 .cells--unmask .cell .c { visibility: hidden; }
 .cell.is-current > * { background: var(--highlight); box-shadow: 0 0 0 2px var(--highlight); }
+/* word separator: the margin evens out the word's inner gap against the gap between words */
+.cell.sep { margin-left: 10px; }
+.cell.sep .c { font-weight: 400; color: var(--ink-2); }
+.cell.sep .t { white-space: pre; }
 /* stacked cells (live room): code row over text row, each can be switched off */
 .cells--stack .cell { display: flex; flex-direction: column; gap: 1px; }
 .cells--stack .cell > * { grid-area: auto; }
@@ -238,6 +242,7 @@ input.paper { width: 100%; height: 44px; border: 0; font-size: 16px; }
 .sending { display: flex; align-items: center; gap: 4px; font: 700 11px var(--font-label); letter-spacing: .14em; color: var(--red-ink); }
 .tx-card .tape { height: 30px; }
 .tx-card .cells { gap: 4px 16px; }
+.tx-card .cell.sep { margin-left: 6px; }
 .tx-card .cell .c { font-size: 15px; }
 .tx-card .cell .t { font-size: 15px; }
 .rx.no-tape .tape { display: none; }
